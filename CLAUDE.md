@@ -8,7 +8,7 @@ Stakater product deploys and turns it into an image that product can ship:
 1. **rebuilt from source** at a pinned commit, on a Red Hat UBI base, with no
    network during the build;
 2. **checked**: it starts, it carries the labels and licences Red Hat requires,
-   and it has no fixable CRITICAL or HIGH vulnerabilities;
+   and it has no fixable CRITICAL or HIGH vulnerabilities by either of two scanners;
 3. **pushed** to a registry Stakater controls (GHCR), with an SBOM, a signature
    and build provenance, so products can test it;
 4. **certified** by Red Hat and listed under Red Hat's address, as the same
@@ -218,7 +218,7 @@ scripts/prefetch.sh            Hermeto prefetch (the only networked build step)
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
-scripts/scan-image.sh          SBOMs + CVE gate; check-vex.sh checks exceptions
+scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it); check-vex.sh checks exceptions
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security and asks it to serve

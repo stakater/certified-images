@@ -202,6 +202,18 @@ image is published, so that I know the digest I use has a successor.*
 - **Open:** a person must add the `SLACK_WEBHOOK_URL` secret. Until then the
   step reports "not told". ⚠️ No message has been sent yet.
 
+**Story V.3 — the CVE gate uses two scanners** 🔨 *(approved 2026-11-28; planning: [v3-two-scanners](planning/v3-two-scanners.md); decision: ADR-008 rev 3)*
+*As a product team, I want an image refused if either of two scanners finds a
+fixable critical or high vulnerability, so that one scanner's blind spot is not
+ours.*
+- **Done:** `scan-image.sh` runs trivy and grype and fails on either; the four
+  published images grype found fixable high findings in are patched.
+- **Why this exists:** on 2026-11-28 grype reported fixable high findings in
+  `kcp`, `etcd-wrapper`, `etcd-backup-restore` and `opencost` that trivy, the
+  gate's only scanner, did not.
+- **Open:** the daily re-scan, the automatic fix and the site still use trivy
+  alone for our images.
+
 **Story P.3 — MTO installs OpenCost from a mirror** 📝
 *As a customer with an air-gapped cluster, I want MTO to deploy OpenCost from my
 mirror, so that showback works without internet access.*

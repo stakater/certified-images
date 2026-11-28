@@ -1,7 +1,25 @@
 diff --git a/go.mod b/go.mod
-index f1e861f..9a386ee 100644
+index f1e861f..a1d9d74 100644
 --- a/go.mod
 +++ b/go.mod
+@@ -38,12 +38,12 @@ require (
+ 
+ require (
+ 	go.etcd.io/bbolt v1.3.12
+-	go.etcd.io/etcd/api/v3 v3.5.27
+-	go.etcd.io/etcd/client/pkg/v3 v3.5.27
+-	go.etcd.io/etcd/client/v3 v3.5.27
++	go.etcd.io/etcd/api/v3 v3.5.33
++	go.etcd.io/etcd/client/pkg/v3 v3.5.33
++	go.etcd.io/etcd/client/v3 v3.5.33
+ 	go.etcd.io/etcd/etcdutl/v3 v3.5.27
+-	go.etcd.io/etcd/raft/v3 v3.5.27
+-	go.etcd.io/etcd/server/v3 v3.5.27
++	go.etcd.io/etcd/raft/v3 v3.5.33
++	go.etcd.io/etcd/server/v3 v3.5.33
+ )
+ 
+ require (
 @@ -104,7 +104,7 @@ require (
  	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
  	github.com/go-errors/errors v1.4.2 // indirect
@@ -11,7 +29,26 @@ index f1e861f..9a386ee 100644
  	github.com/go-logr/stdr v1.2.2 // indirect
  	github.com/go-openapi/jsonpointer v1.0.0 // indirect
  	github.com/go-openapi/jsonreference v1.0.0 // indirect
-@@ -202,16 +202,16 @@ require (
+@@ -124,6 +124,7 @@ require (
+ 	github.com/gobwas/glob v0.2.3 // indirect
+ 	github.com/gogo/protobuf v1.3.2 // indirect
+ 	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
++	github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da // indirect
+ 	github.com/golang/protobuf v1.5.4 // indirect
+ 	github.com/google/btree v1.1.3 // indirect
+ 	github.com/google/gnostic-models v0.7.0 // indirect
+@@ -185,8 +186,8 @@ require (
+ 	github.com/x448/float16 v0.8.4 // indirect
+ 	github.com/xiang90/probing v0.0.0-20221125231312-a49e3df8f510 // indirect
+ 	github.com/xlab/treeprint v1.2.0 // indirect
+-	go.etcd.io/etcd/client/v2 v2.305.27 // indirect
+-	go.etcd.io/etcd/pkg/v3 v3.5.27 // indirect
++	go.etcd.io/etcd/client/v2 v2.305.33 // indirect
++	go.etcd.io/etcd/pkg/v3 v3.5.33 // indirect
+ 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+ 	go.opentelemetry.io/contrib/detectors/gcp v1.44.0 // indirect
+ 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.63.0 // indirect
+@@ -202,16 +203,16 @@ require (
  	go.uber.org/multierr v1.11.0 // indirect
  	go.yaml.in/yaml/v2 v2.4.4 // indirect
  	go.yaml.in/yaml/v3 v3.0.4 // indirect
@@ -37,7 +74,7 @@ index f1e861f..9a386ee 100644
  	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
  	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 diff --git a/go.sum b/go.sum
-index 34f422d..3803379 100644
+index 34f422d..2adc8ef 100644
 --- a/go.sum
 +++ b/go.sum
 @@ -207,6 +207,8 @@ github.com/go-gorp/gorp/v3 v3.1.0 h1:ItKF/Vbuj31dmV4jxA1qblpSwkl9g1typ24xoe70IGs
@@ -49,7 +86,51 @@ index 34f422d..3803379 100644
  github.com/go-kit/kit v0.9.0/go.mod h1:xBxKIO96dXMWWy0MnWVtmwkA9/13aqxPnvrjFYMA2as=
  github.com/go-logfmt/logfmt v0.4.0/go.mod h1:3RMwSq7FuexP4Kalkev3ejPJsZTpXXBr9+V4qmtdjCk=
  github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
-@@ -592,6 +594,8 @@ golang.org/x/crypto v0.0.0-20200622213623-75b288015ac9/go.mod h1:LzIPMQfyMNhhGPh
+@@ -267,6 +269,8 @@ github.com/golang-jwt/jwt/v4 v4.5.2/go.mod h1:m21LjoU+eqJr34lmDMbreY2eSTRJ1cv77w
+ github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
+ github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
+ github.com/golang/glog v0.0.0-20160126235308-23def4e6c14b/go.mod h1:SBH7ygxi8pfUlaOkMMuAQtPIUF8ecWP5IEl/CR7VP2Q=
++github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da h1:oI5xCqsCo564l8iNU+DwB5epxmsaqB+rhGL0m5jtYqE=
++github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da/go.mod h1:cIg4eruTrX1D+g88fzRXU5OdNfaM+9IcxsU14FzY7Hc=
+ github.com/golang/mock v1.1.1/go.mod h1:oTYuIxOrZwtPieC+H1uAHpcLFnEyAGVDL/k47Jfbm0A=
+ github.com/golang/protobuf v1.2.0/go.mod h1:6lQm79b+lXiMfvg/cZm0SGofjICqVBUtrP5yJMmIC1U=
+ github.com/golang/protobuf v1.3.2/go.mod h1:6lQm79b+lXiMfvg/cZm0SGofjICqVBUtrP5yJMmIC1U=
+@@ -505,20 +509,34 @@ go.etcd.io/bbolt v1.3.12 h1:UAxZAIuJqzFwByP19gZC3zd5robK3FOangrGS+Fdczg=
+ go.etcd.io/bbolt v1.3.12/go.mod h1:Gi2toLZr1jFkuReJm+yEPn7H8wk6ooptePtHYCbCS1g=
+ go.etcd.io/etcd/api/v3 v3.5.27 h1:Sr6WJvp6JH1VvRPE+Wfgw2IW/0jA/xU16EjcEV535Hc=
+ go.etcd.io/etcd/api/v3 v3.5.27/go.mod h1:Kw2seoBFNe9Xg2EvFOxlcP8dPBdVicSMhUZZrhMDE9Y=
++go.etcd.io/etcd/api/v3 v3.5.33 h1:mUYXLPBlddsrnoJClluMOvUiamVfkHZrpjcGn0P/E7A=
++go.etcd.io/etcd/api/v3 v3.5.33/go.mod h1:HWqrOfdxawIb0emEazUt6pwL/dFYw5spr770r4qqPMM=
+ go.etcd.io/etcd/client/pkg/v3 v3.5.27 h1:KfyfM4lzvpeqRmGir638vVBGT61v1HzYbQLhXANbYlM=
+ go.etcd.io/etcd/client/pkg/v3 v3.5.27/go.mod h1:cmLxppwwFe9a5XRqx898tQy57sT72yA9kURRZgh2Axs=
++go.etcd.io/etcd/client/pkg/v3 v3.5.33 h1:x9J84BdbVtb+47fQFsXniTA2sZEdy9S5+dQ9q5urpqM=
++go.etcd.io/etcd/client/pkg/v3 v3.5.33/go.mod h1:sngbNbeexiATS2+HxALIeJ7yoKofPzRDn5k9HqROgJ4=
+ go.etcd.io/etcd/client/v2 v2.305.27 h1:QQK6BKI5iRyLnpYclC5dVRpMW7No0YJQn8le2NyhMwI=
+ go.etcd.io/etcd/client/v2 v2.305.27/go.mod h1:aq8RYTmtM+XXBHzitAzxtzdg0TQYgpbLtRYpvm1qsYk=
++go.etcd.io/etcd/client/v2 v2.305.33 h1:cgnmUT79NRRF6IsjEqwZhGik/uv/+Ixqgk9uHtW/2gw=
++go.etcd.io/etcd/client/v2 v2.305.33/go.mod h1:SD4bz1U5a5KF5QzS/R9Gf7wiiGY7LD6IQpfZsX3+Qw4=
+ go.etcd.io/etcd/client/v3 v3.5.27 h1:jqkKHJzniyNme0nNnP45eZQH0cxqM4G/5nCC0GGkuek=
+ go.etcd.io/etcd/client/v3 v3.5.27/go.mod h1:5iBtLsk54IQ6WaQiHdlzAgC2UZw2Tlr9F+m/4+qlaxc=
++go.etcd.io/etcd/client/v3 v3.5.33 h1:Et6+4ObesJXc/MRMopKJn9/gM+gQiDl+tQvjC+vjoNE=
++go.etcd.io/etcd/client/v3 v3.5.33/go.mod h1:AX3e6c0oQib/7RC7EyFbJGUcJ+wO8VsyTEDsOHfw+EE=
+ go.etcd.io/etcd/etcdutl/v3 v3.5.27 h1:1fAd0wrLR2PdF1d4qoxDfTvYNl7PrFewPATdUrGc4Y0=
+ go.etcd.io/etcd/etcdutl/v3 v3.5.27/go.mod h1:/eCa62VrGU+x0staSsiVnj87G9nqj/9L/atc1Yg3DB0=
+ go.etcd.io/etcd/pkg/v3 v3.5.27 h1:w45cMeyJw8f6zyWpHYoROkiBLCqfVVrKDb1JGsmnya0=
+ go.etcd.io/etcd/pkg/v3 v3.5.27/go.mod h1:ihE0VzK3bXnk8qEBOKcABzJbCpnE2px73tOkm3An0Sk=
++go.etcd.io/etcd/pkg/v3 v3.5.33 h1:06Ru+uKLw2faMRb7UmVblEO10WrHa4xnrQCkbRsqhHU=
++go.etcd.io/etcd/pkg/v3 v3.5.33/go.mod h1:DTMe4CeHHiGSCg1oiCv2MFYDDBZVkq/uCMGsg2GadMw=
+ go.etcd.io/etcd/raft/v3 v3.5.27 h1:mISeE0FhhHMAxdsT1x0yJIChPqrleXEuflLEmXvlN0k=
+ go.etcd.io/etcd/raft/v3 v3.5.27/go.mod h1:1k5ZXsDywf7/3IPm0/+9gD1Sh/dYcSduKT5ePlaS0bc=
++go.etcd.io/etcd/raft/v3 v3.5.33 h1:A8kQe4LDeN2ptt3hbZYcYb8xrcjbHdKlRtb9ZBel9N4=
++go.etcd.io/etcd/raft/v3 v3.5.33/go.mod h1:L5TSM32X50KVjoJqg1vJu9KGtcCetACbZDJgqbmXmcA=
+ go.etcd.io/etcd/server/v3 v3.5.27 h1:TvN1IJuDk+f01s1JhsLhLg6AdY8twraXSvX6lu/g678=
+ go.etcd.io/etcd/server/v3 v3.5.27/go.mod h1:9PNSiy7IRk63FarV//AOOT271L/65AGXRrFcpDsK9n8=
++go.etcd.io/etcd/server/v3 v3.5.33 h1:8zTUdTDKckuzOfvfsqkyV2ccjLPWirwuY7+d7xXLnD4=
++go.etcd.io/etcd/server/v3 v3.5.33/go.mod h1:BYioZTcetqTO5idVyyTEl1EZVW5cMlMOJpesUBjoVrM=
+ go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
+ go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
+ go.opentelemetry.io/contrib/bridges/prometheus v0.57.0 h1:UW0+QyeyBVhn+COBec3nGhfnFe5lwB0ic1JBVjzhk0w=
+@@ -592,6 +610,8 @@ golang.org/x/crypto v0.0.0-20200622213623-75b288015ac9/go.mod h1:LzIPMQfyMNhhGPh
  golang.org/x/crypto v0.0.0-20201221181555-eec23a3978ad/go.mod h1:jdWPYTVW3xRLrWPugEBEK3UY2ZEsg3UU495nc5E+M+I=
  golang.org/x/crypto v0.55.0 h1:+KWHjbgOaAQ66dh/YlkZKHlz9ZUlq61AFirAR9ntP8M=
  golang.org/x/crypto v0.55.0/go.mod h1:uq0V9dE/fzQuJtbnL+2EhWOE63vo164FY8xqEnV9xis=
@@ -58,7 +139,7 @@ index 34f422d..3803379 100644
  golang.org/x/exp v0.0.0-20190121172915-509febef88a4/go.mod h1:CJ0aWSM057203Lf6IL+f9T1iT9GByDxfZKAQTCR3kQA=
  golang.org/x/lint v0.0.0-20181026193005-c67002cb31c3/go.mod h1:UVdnD1Gm6xHRNCYTkRU2/jEulfH38KcIWyp/GAMgvoE=
  golang.org/x/lint v0.0.0-20190227174305-5b3e6a55c961/go.mod h1:wehouNa3lNwaWXcvxsM5YxQ5yQlVC4a0KAMCusXpPoU=
-@@ -600,6 +604,8 @@ golang.org/x/mod v0.2.0/go.mod h1:s0Qsj1ACt9ePp/hMypM3fl4fZqREWJwdYDEqhRiZZUA=
+@@ -600,6 +620,8 @@ golang.org/x/mod v0.2.0/go.mod h1:s0Qsj1ACt9ePp/hMypM3fl4fZqREWJwdYDEqhRiZZUA=
  golang.org/x/mod v0.3.0/go.mod h1:s0Qsj1ACt9ePp/hMypM3fl4fZqREWJwdYDEqhRiZZUA=
  golang.org/x/mod v0.38.0 h1:MECBjubtXD7yj4HrhIUcywNaGeNVUdfVnxmPajOk4yk=
  golang.org/x/mod v0.38.0/go.mod h1:V6Xz0pq8TQ3dGqVQ1FVHuelZpAL0uNhSkk9ogYP3c40=
@@ -67,7 +148,7 @@ index 34f422d..3803379 100644
  golang.org/x/net v0.0.0-20180724234803-3673e40ba225/go.mod h1:mL1N/T3taQHkDXs73rZJwtUhF3w3ftmwwsq0BUmARs4=
  golang.org/x/net v0.0.0-20180826012351-8a410e7b638d/go.mod h1:mL1N/T3taQHkDXs73rZJwtUhF3w3ftmwwsq0BUmARs4=
  golang.org/x/net v0.0.0-20190108225652-1e06a53dbb7e/go.mod h1:mL1N/T3taQHkDXs73rZJwtUhF3w3ftmwwsq0BUmARs4=
-@@ -614,6 +620,8 @@ golang.org/x/net v0.0.0-20201202161906-c7110b5ffcbb/go.mod h1:sp8m0HH+o8qH0wwXwY
+@@ -614,6 +636,8 @@ golang.org/x/net v0.0.0-20201202161906-c7110b5ffcbb/go.mod h1:sp8m0HH+o8qH0wwXwY
  golang.org/x/net v0.0.0-20211123203042-d83791d6bcd9/go.mod h1:9nx3DQGgdP8bBQD5qxJ1jj9UTztislL4KSBs9R2vV5Y=
  golang.org/x/net v0.58.0 h1:ynWG7rqYi4ccpTEuPZ2QGWHktVEM9DMCj9yzDE0Q7To=
  golang.org/x/net v0.58.0/go.mod h1:YwCddHnFlT7eLQqVprV19OnhLGtc5xOKgE0RyqgfWAU=
@@ -76,7 +157,7 @@ index 34f422d..3803379 100644
  golang.org/x/oauth2 v0.0.0-20180821212333-d2e6202438be/go.mod h1:N/0e6XlmueqKjAGxoOufVs8QHGRruUQn6yWY3a++T0U=
  golang.org/x/oauth2 v0.0.0-20200107190931-bf48bf16ab8d/go.mod h1:gOpvHmFTYa4IltrdGE7lF6nIHvwfUNPOp7c8zoXwtLw=
  golang.org/x/oauth2 v0.36.0 h1:peZ/1z27fi9hUOFCAZaHyrpWG5lwe0RJEEEeH0ThlIs=
-@@ -626,6 +634,8 @@ golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e/go.mod h1:RxMgew5VJxzue5/jJ
+@@ -626,6 +650,8 @@ golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e/go.mod h1:RxMgew5VJxzue5/jJ
  golang.org/x/sync v0.0.0-20201020160332-67f06af15bc9/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
  golang.org/x/sync v0.22.0 h1:SZjpbeLmrCk4xhRSZFNZW5gFUeCeFgjekvI/+gfScek=
  golang.org/x/sync v0.22.0/go.mod h1:9xrNwdLfx4jkKbNva9FpL6vEN7evnE43NNNJQ2LF3+0=
@@ -85,7 +166,7 @@ index 34f422d..3803379 100644
  golang.org/x/sys v0.0.0-20180830151530-49385e6e1522/go.mod h1:STP8DvDyc/dI5b8T5hshtkjS+E42TnysNCUPdjciGhY=
  golang.org/x/sys v0.0.0-20190215142949-d0b11bdaac8a/go.mod h1:STP8DvDyc/dI5b8T5hshtkjS+E42TnysNCUPdjciGhY=
  golang.org/x/sys v0.0.0-20190412213103-97732733099d/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
-@@ -643,15 +653,21 @@ golang.org/x/sys v0.0.0-20210630005230-0f9fa26af87c/go.mod h1:oPkhp1MJrh7nUepCBc
+@@ -643,15 +669,21 @@ golang.org/x/sys v0.0.0-20210630005230-0f9fa26af87c/go.mod h1:oPkhp1MJrh7nUepCBc
  golang.org/x/sys v0.0.0-20220811171246-fbc7d0a398ab/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
  golang.org/x/sys v0.47.0 h1:o7XGOvZQCADBQQ4Y7VNq2dRWQR7JmOUW8Kxx4ZsNgWs=
  golang.org/x/sys v0.47.0/go.mod h1:4GL1E5IUh+htKOUEOaiffhrAeqysfVGipDYzABqnCmw=
@@ -107,7 +188,7 @@ index 34f422d..3803379 100644
  golang.org/x/time v0.15.0 h1:bbrp8t3bGUeFOx08pvsMYRTCVSMk89u4tKbNOZbp88U=
  golang.org/x/time v0.15.0/go.mod h1:Y4YMaQmXwGQZoFaVFk4YpCt4FLQMYKZe9oeV/f4MSno=
  golang.org/x/tools v0.0.0-20180917221912-90fa682c2a6e/go.mod h1:n7NCudcB/nEzxVGmLbDWY5pfWTLqBcC2KZ6jyYvM4mQ=
-@@ -664,6 +680,8 @@ golang.org/x/tools v0.0.0-20200619180055-7c47624df98f/go.mod h1:EkVYQZoAsY45+roY
+@@ -664,6 +696,8 @@ golang.org/x/tools v0.0.0-20200619180055-7c47624df98f/go.mod h1:EkVYQZoAsY45+roY
  golang.org/x/tools v0.0.0-20210106214847-113979e3529a/go.mod h1:emZCQorbCU4vsT4fOWvOPXz4eW1wZW4PmDk9uLelYpA=
  golang.org/x/tools v0.48.0 h1:3+hClM1aLL5mjMKm5ovokw9epgRXPuu2tILgismM6RE=
  golang.org/x/tools v0.48.0/go.mod h1:08xX0orndb/F7jJxGDicx061tyd5pcMto75YMAXr6lk=

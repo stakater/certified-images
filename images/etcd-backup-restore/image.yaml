@@ -51,7 +51,6 @@ redhat:
 # 2026-11-28: a rebuild of Apache-2.0 software on UBI.
 staging:
   visibility: public
-
 consumers:
   - stakater-cloud-orchestrator # SCO, stated by the owner 2026-11-28
 deviations:
@@ -61,7 +60,11 @@ deviations:
       - CVE-2026-116587
       - CVE-2026-78661
       - CVE-2026-78669
+      - GO-2026-6107
+      - GO-2026-6114
     bumps:
       - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - go.etcd.io/etcd/client/pkg/v3 v3.5.27 -> v3.5.33
+      - go.etcd.io/etcd/server/v3 v3.5.27 -> v3.5.33
       - golang.org/x/net v0.58.0 -> v0.62.0
     upstreamPR: none yet

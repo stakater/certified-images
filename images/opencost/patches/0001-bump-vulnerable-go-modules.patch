@@ -1,5 +1,5 @@
 diff --git a/go.mod b/go.mod
-index 0e5b549..ae4d1da 100644
+index 0e5b549..d46f0be 100644
 --- a/go.mod
 +++ b/go.mod
 @@ -19,6 +19,8 @@ require (
@@ -71,7 +71,7 @@ index 0e5b549..ae4d1da 100644
  	github.com/jmespath/go-jmespath v0.4.0 // indirect
  	github.com/json-iterator/go v1.1.12 // indirect
 -	github.com/klauspost/compress v1.18.4 // indirect
-+	github.com/klauspost/compress v1.18.7 // indirect
++	github.com/klauspost/compress v1.20.2 // indirect
  	github.com/klauspost/cpuid/v2 v2.3.0 // indirect
  	github.com/klauspost/crc32 v1.3.0 // indirect
  	github.com/kylelemons/godebug v1.1.0 // indirect
@@ -97,7 +97,7 @@ index 0e5b549..ae4d1da 100644
  	google.golang.org/genproto v0.0.0-20260715232425-e75dac1f907d // indirect
  	google.golang.org/genproto/googleapis/api v0.0.0-20260715232425-e75dac1f907d // indirect
 diff --git a/go.sum b/go.sum
-index 8212c17..0e66582 100644
+index 8212c17..6a1b07c 100644
 --- a/go.sum
 +++ b/go.sum
 @@ -185,6 +185,8 @@ github.com/go-ini/ini v1.67.0 h1:z6ZrTEZqSWOTyH2FlglNbNgARyHG8oLW9gMELqKr06A=
@@ -113,8 +113,8 @@ index 8212c17..0e66582 100644
  github.com/keybase/go-keychain v0.0.1/go.mod h1:PdEILRW3i9D8JcdM+FmY6RwkHGnhHxXwkPPMeUgOK1k=
  github.com/klauspost/compress v1.18.4 h1:RPhnKRAQ4Fh8zU2FY/6ZFDwTVTxgJ/EMydqSTzE9a2c=
  github.com/klauspost/compress v1.18.4/go.mod h1:R0h/fSBs8DE4ENlcrlib3PsXS61voFxhIs2DeRhCvJ4=
-+github.com/klauspost/compress v1.18.7 h1:aUyZsS4kH3QTKurYhAOwAHxllVPnOthb3vPfnF1Ehjw=
-+github.com/klauspost/compress v1.18.7/go.mod h1:cwPg85FWrGar70rWktvGQj8/hthj3wpl0PGDogxkrSQ=
++github.com/klauspost/compress v1.20.2 h1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=
++github.com/klauspost/compress v1.20.2/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
  github.com/klauspost/cpuid/v2 v2.0.1/go.mod h1:FInQzS24/EEf25PyTYn52gqo7WaD8xa0213Md/qVLRg=
  github.com/klauspost/cpuid/v2 v2.3.0 h1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=
  github.com/klauspost/cpuid/v2 v2.3.0/go.mod h1:hqwkgyIinND0mEev00jJYCxPNVRVXFQeu1XKlok6oO0=
