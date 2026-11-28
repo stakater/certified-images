@@ -1,6 +1,6 @@
 # ADR-008: Supply-chain evidence: SBOM, signatures, provenance, CVE exceptions
 
-- **Status:** Accepted. Revision 2, 2026-11-25. v1 is in `archive/`.
+- **Status:** Accepted. Revision 3, 2026-11-28 (decision 4: the gate uses two scanners). Earlier revisions are in `archive/`.
 - **References:** Chainguard (SBOM + SLSA attestations on every image, signed with Sigstore); Iron Bank VAT (justified findings); Konflux/Hermeto dependency SBOMs (see `docs/references.md` §1, §4, §5)
 
 ## Decision
@@ -11,7 +11,7 @@ Every published artifact carries:
    - both attached as cosign attestations.
 2. **Signature:** cosign keyless (GitHub OIDC), on the digest only, never the tag. The signing identity is the reusable workflow (ADR-006).
 3. **Provenance:** `actions/attest-build-provenance`, generated inside the reusable workflow. The level we claim follows ADR-007.
-4. **CVE gate at build time:** trivy fails on fixable **CRITICAL and HIGH**, the same severities the patch SLA covers (ADR-002 rule 4).
+4. **CVE gate at build time:** two scanners, trivy and grype, both pinned in `tools.env`. The build fails if **either** reports a fixable **CRITICAL or HIGH**, the same severities the patch SLA covers (ADR-002 rule 4). Both always run, and both reports are kept as evidence. Two, because one is not enough: on 2026-11-28 grype reported fixable high findings that trivy did not in four published images (the etcd modules in `kcp`, `etcd-wrapper` and `etcd-backup-restore`; a compression library in `opencost`), and trivy reported one in Red Hat's Prometheus image that grype did not. The scanners read different vulnerability databases; neither is a superset of the other. The image's VEX file is given to both. ⚠️ The daily re-scan and the catalogue site still scan our images with trivy only (roadmap).
 5. **Scheduled re-scan after publication:** every published digest that a consumer still references is re-scanned at least daily. A new fixable CRITICAL or HIGH opens an issue that starts the SLA clock. The re-scan does not fail anyone's build; it creates the work.
 6. **Exceptions are OpenVEX**, in `images/<name>/vex.openvex.json`, not a trivy ignore file. Each statement needs a justification and an author. How long it lasts depends on what it says:
    - `not_affected` is a fact about one version of the code. It names the upstream version it applies to and is **re-validated on every upstream bump**. It does not expire by date; a monthly renewal of an unchanged fact becomes a rubber stamp.
