@@ -1,5 +1,7 @@
 # Licences: what we may do with an upstream project
 
+**In a hurry? Read [licences-tldr.md](licences-tldr.md), one page.**
+
 Every image in this factory is someone else's software, rebuilt and given to
 customers. The upstream licence decides whether we may do that, and what we owe
 in return. This page says, for each licence we are likely to meet, what is
@@ -180,9 +182,9 @@ amount of care makes them safe.
 |---|---|---|
 | All ten images built here | Apache-2.0 | Admitted |
 | PostgreSQL | PostgreSQL License | Used from Red Hat, not built here |
-| OpenBao | MPL-2.0 | Requested 2026-11-28. ⚠️ Needs sign-off |
+| OpenBao | MPL-2.0 | Approved by the owner on 2026-11-28 |
 | NetBird client | BSD-3-Clause | Requested 2026-11-28. Passes; NetBird already publishes a certified client |
-| NetBird management, signal, relay | AGPL-3.0 | Requested 2026-11-28. ⚠️ Needs sign-off |
+| NetBird management, signal, relay | AGPL-3.0 | Approved by the owner on 2026-11-28. To be optional where a product installs it at a customer's |
 
 Sources: the licence texts themselves (spdx.org/licenses), the Mozilla MPL 2.0
 FAQ, and the GNU licence FAQ. ⚠️ No lawyer has reviewed this page.
