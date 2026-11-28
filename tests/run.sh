@@ -1177,6 +1177,48 @@ for sdir in stacks/*/; do
     [ -x '${sdir}test.sh' ] && grep -v '^#' '${sdir}images' | grep . | while read -r i; do [ -f \"images/\$i/image.yaml\" ] || exit 1; done"
 done
 
+# ------------------------------------------------------------ scan-image.sh
+# The CVE gate uses two scanners (story V.3): trivy and grype. Each finds
+# things the other does not, so the gate fails if EITHER finds a fixable
+# critical or high. A stub container engine plays the tools here.
+SG="$TMP/scan-gate"
+mkdir -p "$SG/bin" "$SG/img"
+cat >"$SG/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SG_LOG"
+ev=""
+for a in "$@"; do case "$a" in *:/ev) ev=${a%:/ev} ;; esac; done
+case " $* " in
+  *mikefarah/yq*) exec "$REAL_ENGINE" "$@" ;; # check-vex.sh reads image.yaml with the real yq
+  *" save "*) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && : >"$2"; shift; done ;;
+  *"spdx-json="*) echo '{"spdxVersion":"SPDX-2.3"}' >"$ev/sbom.image.spdx.json" ;;
+  *trivy*) echo "trivy report"; exit "${STUB_TRIVY_RC:-0}" ;;
+  *grype*) echo "grype report"; exit "${STUB_GRYPE_RC:-0}" ;;
+esac
+STUB
+chmod +x "$SG/bin/docker"
+cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$SG/img/"
+gate() { # <trivy rc> <grype rc> [image dir]
+  local ctx="$SG/ctx"
+  rm -rf "$ctx" "$SG/log" && mkdir -p "$ctx/hermeto-output" && echo '{}' >"$ctx/hermeto-output/bom.json"
+  SG_LOG="$SG/log" STUB_TRIVY_RC="$1" STUB_GRYPE_RC="$2" REAL_ENGINE="$(command -v docker)" ENGINE=docker PATH="$SG/bin:$PATH" \
+    scripts/scan-image.sh registry.example/img:build "${3:-$SG/img}" "$ctx"
+}
+expect_pass "scan-image: passes when neither scanner finds a fixable critical or high" gate 0 0
+expect_pass "scan-image: both scanners are run" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; grep -q trivy '$SG/log' && grep -q grype '$SG/log'"
+expect_fail "scan-image: fails when trivy finds one, though grype is clean" "trivy" gate 1 0
+expect_fail "scan-image: fails when grype finds one, though trivy is clean" "grype" gate 0 2
+expect_pass "scan-image: grype still runs after trivy has failed, so one run shows everything" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 1 0 >/dev/null 2>&1; grep -q grype '$SG/log'"
+expect_pass "scan-image: both reports are kept as evidence" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; [ -s '$SG/ctx/evidence/trivy.txt' ] && [ -s '$SG/ctx/evidence/grype.txt' ]"
+expect_pass "scan-image: grype looks only at fixable findings, and fails from high upwards" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; grep grype '$SG/log' | grep -q -- '--only-fixed' && grep grype '$SG/log' | grep -q -- '--fail-on high'"
+gv_stmt="{$NA,$THIS}"
+gv=$(vex_image gate-vex "$gv_stmt") && cp "$FIX/image-good/Containerfile" "$gv/"
+expect_pass "scan-image: an image's VEX file is given to both scanners" \
+  bash -c "$(declare -f gate); SG='$SG'; NOW=$VEX_NOW gate 0 0 '$gv' >/dev/null 2>&1; grep trivy '$SG/log' | grep -q -- '--vex' && grep grype '$SG/log' | grep -q -- '--vex'"
+
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red
 # Hat lookups. Three images: one public with a deviation, one not declared

@@ -5,9 +5,14 @@
 # Writes into <context-dir>/evidence/:
 #   sbom.image.spdx.json   syft scan of the final image (OS packages + binary)
 #   sbom.deps.spdx.json    Hermeto's SBOM of the build inputs (from prefetch)
-#   trivy.txt              the scan report
+#   trivy.txt, grype.txt   the two scan reports
 # Fails on any fixable CRITICAL or HIGH vulnerability that the image's VEX file
-# does not cover. The VEX file itself is checked first (scripts/check-vex.sh).
+# does not cover, reported by EITHER scanner. Two, because each finds what the
+# other misses: on 2026-11-28 grype reported fixable high findings in the etcd
+# modules of three published images, and in one more, that trivy did not; and
+# trivy reported one in another image that grype did not (ADR-008 rev 3).
+# Both always run, so one run shows everything there is to fix.
+# The VEX file itself is checked first (scripts/check-vex.sh).
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -21,7 +26,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 "$ROOT/scripts/check-vex.sh" "$DIR"
 
-mkdir -p "$CTX/evidence" "$CTX/.trivy-cache"
+mkdir -p "$CTX/evidence" "$CTX/.trivy-cache" "$CTX/.grype-cache"
 CTX=$(cd "$CTX" && pwd)
 EV="$CTX/evidence"
 
@@ -55,12 +60,19 @@ set +e
 "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.trivy-cache:/root/.cache/trivy" ${vex[@]+"${vex[@]}"} "$TRIVY_IMAGE" \
   image --input /ev/image.tar --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH \
   --exit-code 1 --no-progress ${vex_flag[@]+"${vex_flag[@]}"} | tee "$EV/trivy.txt"
-rc=${PIPESTATUS[0]}
+trivy_rc=${PIPESTATUS[0]}
+# grype: fixable findings only, failing from high upwards (high and critical).
+"$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
+  docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} | tee "$EV/grype.txt"
+grype_rc=${PIPESTATUS[0]}
 set -e
 
-if [ "$rc" -ne 0 ]; then
-  echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found (or the scan failed). See $EV/trivy.txt" >&2
+failed=""
+[ "$trivy_rc" -eq 0 ] || failed="trivy (see $EV/trivy.txt)"
+[ "$grype_rc" -eq 0 ] || failed="${failed:+$failed and }grype (see $EV/grype.txt)"
+if [ -n "$failed" ]; then
+  echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found, or the scan failed, according to $failed." >&2
   echo "scan-image: fix by bumping the base digest or a dependency (ADR-002 rule 2), or record an OpenVEX exception (ADR-008 §6)." >&2
   exit 1
 fi
-echo "scan-image: no fixable CRITICAL or HIGH vulnerabilities. Evidence in $EV" >&2
+echo "scan-image: no fixable CRITICAL or HIGH vulnerabilities, by trivy and by grype. Evidence in $EV" >&2
