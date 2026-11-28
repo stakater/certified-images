@@ -25,6 +25,19 @@ build:
   # replaces its api and sdk modules with ./api and ./sdk.
   prefetch: '{"type": "gomod", "path": "."}'
 
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      One fixable HIGH vulnerability in a Go module, reported by both trivy
+      and grype on the first build (2026-11-28). Not fixed in v2.7.3,
+      upstream's latest release.
+    fixes: [CVE-2026-116587]
+    bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
 # Differences from upstream's image, on purpose:
 #   - ⚠️ NO WEB UI. Upstream's release has it compiled in; this build does not,
 #     so /ui answers 404. The API and the bao command line are complete. Why:
