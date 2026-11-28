@@ -45,6 +45,7 @@ status, image names or version numbers here; they go stale.
 | How an image reaches a customer through Red Hat | `docs/red-hat-distribution.md` |
 | What the public catalogue site shows, and from what | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
+| What a licence lets us do, and which need sign-off | `docs/licences.md` |
 
 ## Read first
 

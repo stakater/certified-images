@@ -18,7 +18,7 @@ report; do not scaffold.
 | Condition | How to check |
 |---|---|
 | (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog. An image licensed only as part of another Red Hat product does not count |
-| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag. Anything else needs legal sign-off from a person |
+| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires |
 | (c) Upstream is maintained | A release in the last 6 months |
 | (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers` |
 
