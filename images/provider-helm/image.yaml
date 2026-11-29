@@ -73,3 +73,16 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net, reported by trivy on
+      the first build (2026-11-29). Not fixed in v1.5.0, upstream's latest
+      release.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.62.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
