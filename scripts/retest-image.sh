@@ -8,7 +8,8 @@
 # build (ADR-010 layer 7; copied from Konflux's periodic integration tests and
 # Hummingbird's IMAGE_URL= mode, docs/references.md section 10).
 #
-# Writes <output-dir>/test.log and prints key=value lines: published, tag,
+# Writes <output-dir>/test.log (and the pinned source to <output-dir>/src,
+# for tests that install upstream's chart) and prints key=value lines: published, tag,
 # ref, digest, result (passed or failed). Exits 0 whether the test passes or
 # fails; it fails only if it could not look. The caller decides what a failed
 # test means.
@@ -42,11 +43,19 @@ ref="$repo:$tag"
 }
 digest=$("$ENGINE" image inspect "$ref" --format '{{ index .RepoDigests 0 }}' 2>/dev/null | sed 's/.*@//')
 
+# Some smoke tests install upstream's own chart, taken from the pinned source.
+# A build leaves that source behind; a re-test has no build, so fetch it. This
+# also checks again that the upstream tag still points at the pinned commit.
+"$ROOT/scripts/fetch-source.sh" "$DIR" "$OUT/src" >&2 || {
+  echo "retest-image: could not fetch the pinned source of $(basename "$DIR")" >&2
+  exit 1
+}
+
 echo "published=true"
 echo "tag=$tag"
 echo "ref=$ref"
 echo "digest=$digest"
-if SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
+if SMOKE_SOURCE="$OUT/src" SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
   echo "result=passed"
 else
   echo "result=failed"
