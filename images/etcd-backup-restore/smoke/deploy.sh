@@ -66,16 +66,21 @@ data:
     auto-compaction-retention: 15m
 YAML
 
-jq -n --arg name "$NAME" --arg etcd "$PEER" --arg br "$IMAGE" --arg uid "$uid" '
+# The image starts only once the pod has no route to the internet
+# (scripts/smoke-test.sh hands over the init container that waits for that).
+init=${TEST_NO_INTERNET_INIT:-}
+init_list=$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)
+jq -n --arg name "$NAME" --arg etcd "$PEER" --arg br "$IMAGE" --arg uid "$uid" --argjson init "$init_list" '
   { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } as $sc |
   { apiVersion: "v1", kind: "Pod",
-    metadata: { name: ($name + "-0"), labels: { "app.kubernetes.io/name": $name } },
+    metadata: { name: ($name + "-0"), labels: { "app.kubernetes.io/name": $name, "stakater.com/no-internet": "true" } },
     spec: {
       restartPolicy: "Never", automountServiceAccountToken: false,
       hostname: ($name + "-0"), subdomain: ($name + "-peer"),
       hostAliases: [ { ip: "127.0.0.1", hostnames: [ ($name + "-local") ] } ],
       securityContext: ({ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+      initContainers: $init,
       containers: [
         { name: "etcd", image: $etcd, imagePullPolicy: "IfNotPresent",
           args: [ "start-etcd", ("--backup-restore-host-port=" + $name + "-local:8080"),

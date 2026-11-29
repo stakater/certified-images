@@ -16,14 +16,19 @@ IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
 
-jq -n --arg image "$IMAGE" --arg uid "$uid" '{
+# The image starts only once the pod has no route to the internet
+# (scripts/smoke-test.sh hands over the init container that waits for that).
+init=${TEST_NO_INTERNET_INIT:-}
+init_list=$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)
+jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$init_list" '{
   apiVersion: "v1", kind: "Pod",
-  metadata: { name: "kcp", labels: { "app.kubernetes.io/name": "kcp" } },
+  metadata: { name: "kcp", labels: { "app.kubernetes.io/name": "kcp", "stakater.com/no-internet": "true" } },
   spec: {
     restartPolicy: "Never",
     automountServiceAccountToken: false,
     securityContext: ({ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
       + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+    initContainers: $init,
     containers: [ {
       name: "kcp", image: $image, imagePullPolicy: "IfNotPresent",
       args: [ "start", "--root-directory=/data" ],
