@@ -92,7 +92,7 @@ jq -n --arg ns "$NS" --arg admin "$ADMIN" --arg password "$PASSWORD" --arg realm
       url: ("http://keycloak." + $ns + ".svc:8080"), base_path: "", realm: "master" } | tojson) } },
   { apiVersion: "keycloak.m.crossplane.io/v1beta1", kind: "ProviderConfig",
     metadata: { name: "functional", namespace: $ns },
-    spec: { credentials: { source: "Secret", secretRef: { name: "functional-keycloak-credentials", namespace: $ns, key: "credentials" } } } },
+    spec: { credentialsSecretRef: { name: "functional-keycloak-credentials", key: "credentials" } } },
   { apiVersion: "realm.keycloak.m.crossplane.io/v1alpha2", kind: "Realm",
     metadata: { name: "functional", namespace: $ns },
     spec: {
