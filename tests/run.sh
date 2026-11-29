@@ -1130,7 +1130,23 @@ probes the declared path|path: "?/healthz
 passes the declared environment|name: "?LOG_LEVEL
 passes the declared arguments|^ +- serve$
 never restarts on its own, so a crash is visible|restartPolicy: Never
+is marked as having no route to the internet|stakater.com/no-internet: "?true
 CASES
+# No route to the internet (ADR-010 layer 4, ours: nobody else tests it). The
+# policy lets the pod reach the cluster and nothing else.
+POLICY=$(scripts/smoke-test.sh --render-policy 192.0.2.10 2>&1) || POLICY="RENDER FAILED: $POLICY"
+policy_has() { printf '%s\n' "$POLICY" | grep -qE -- "$1"; }
+while IFS='|' read -r name pattern; do
+  [ -z "$name" ] && continue
+  expect_pass "smoke-test: the network policy $name" policy_has "$pattern"
+done <<'CASES'
+is a NetworkPolicy|kind: NetworkPolicy
+selects the pods marked for it|stakater.com/no-internet: "?true
+restricts outgoing traffic|- Egress
+allows every namespace of the cluster|namespaceSelector: \{\}
+allows the Kubernetes API server it was given|cidr: "?192.0.2.10/32
+CASES
+expect_fail "smoke-test: the network policy names no address outside the cluster" "" policy_has '0\.0\.0\.0/0'
 # smoke.writable: paths the image must be able to write to get an empty
 # volume each, because the root filesystem is read-only. OpenCost priced every
 # node at zero without one at /var/configs (found 2026-11-29).
@@ -1281,6 +1297,8 @@ cat >"$FT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *'type=="Ready"'*) printf True ;;
+  *endpointslices*) printf '192.0.2.10\n' ;;
+  *initContainerStatuses*) printf 0 ;;
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
   *'apply -f -'*) cat >/dev/null ;;

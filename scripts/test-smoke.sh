@@ -2,10 +2,11 @@
 # Prove that the smoke test can fail:
 #   scripts/test-smoke.sh
 #
-# Builds two deliberately broken fixture images and runs the smoke test on
-# each. Both must be rejected, each for its own reason:
+# Builds three deliberately broken fixture images and runs the smoke test on
+# each. All must be rejected, each for its own reason:
 #   smoke-writes-root    writes to the root filesystem at start-up
 #   smoke-never-listens  stays up but never serves on the declared port
+#   smoke-needs-internet fetches from the internet at start-up and gives up without it
 # A smoke test that passes these would pass anything. The matching positive
 # case is a real image passing `make smoke`.
 set -euo pipefail
@@ -33,4 +34,8 @@ check() { # <fixture> <timeout> <pattern the failure must match>
 
 check smoke-writes-root 60 'exited before becoming Ready|did not become Ready'
 check smoke-never-listens 20 'did not become Ready within 20s'
+# It gives up only if it cannot get out; with a route to the internet it would
+# stay up and fail the slow way ("did not become Ready"), which is not what
+# this case is for.
+check smoke-needs-internet 60 'exited before becoming Ready'
 echo "test-smoke: the smoke test rejects images that do not work"

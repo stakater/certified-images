@@ -35,14 +35,18 @@ jq -n --arg key "$key" '{
   EmbeddedIdP: { Enabled: true, Issuer: "http://127.0.0.1:8080/oauth2", DashboardRedirectURIs: ["http://127.0.0.1/nb-auth"] }
 }' | kubectl -n "$NS" create secret generic management-config --from-file=management.json=/dev/stdin >/dev/null
 
-jq -n --arg image "$IMAGE" --arg uid "$uid" '{
+# The image starts only once the pod has no route to the internet
+# (scripts/smoke-test.sh hands over the init container that waits for that).
+init=${TEST_NO_INTERNET_INIT:-}
+jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
   apiVersion: "v1", kind: "Pod",
-  metadata: { name: "management", labels: { "app.kubernetes.io/name": "netbird-management" } },
+  metadata: { name: "management", labels: { "app.kubernetes.io/name": "netbird-management", "stakater.com/no-internet": "true" } },
   spec: {
     restartPolicy: "Never",
     automountServiceAccountToken: false,
     securityContext: ({ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
       + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+    initContainers: $init,
     containers: [ {
       name: "management", image: $image, imagePullPolicy: "IfNotPresent",
       args: [ "--port", "8080", "--log-file", "console", "--config", "/etc/netbird/management.json",

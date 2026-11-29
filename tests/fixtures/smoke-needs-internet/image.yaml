@@ -1,0 +1,5 @@
+kind: container
+name: smoke-needs-internet
+smoke:
+  port: 8080
+  path: /healthz
