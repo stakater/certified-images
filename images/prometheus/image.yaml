@@ -42,6 +42,11 @@ test:
   # pinned upstream version (ADR-010, rule 22).
   version:
     command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on the published image, 2026-11-30.
+  badConfig:
+    command: ["--config.file=/no/such/prometheus.yml"]
+    message: "Error loading config"
 # Smoke test: Prometheus needs a writable data directory, which the generic
 # smoke pod does not have. smoke/deploy.sh runs it as one pod under restricted
 # pod security with an emptyDir for its data, and waits for /-/ready.

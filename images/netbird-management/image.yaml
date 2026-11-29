@@ -75,6 +75,11 @@ test:
   version:
     entrypoint: /go/bin/netbird-mgmt
     command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on the published image, 2026-11-30.
+  badConfig:
+    command: ["--config", "/no/such/management.json", "--log-file", "console"]
+    message: "failed reading provided config file"
 
 # Smoke test: it needs a configuration file and a writable data directory, so
 # it deploys itself (smoke/deploy.sh): one pod under restricted pod security,

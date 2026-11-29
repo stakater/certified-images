@@ -305,5 +305,17 @@ elif [ -z "$v_none" ]; then
   err 22 "test.version must say how the image reports its version (command, and entrypoint if it is not the image's own), or why it reports none (none)"
 fi
 
+# rule 23: a bad configuration fails loudly (ADR-010 layer 4; Hummingbird's
+# "exit-on-invalid-kubeconfig"). Optional: test.badConfig.command gives the
+# image a configuration that cannot work, and the build fails unless it exits
+# non-zero and its output matches test.badConfig.message
+# (scripts/test-image.sh). When present, both are needed.
+if printf '%s' "$JSON" | jq -e '.test.badConfig != null' >/dev/null; then
+  printf '%s' "$JSON" | jq -e '.test.badConfig.command | type == "array" and length > 0 and all(.[]; type == "string")' >/dev/null ||
+    err 23 "test.badConfig.command must be a non-empty list of arguments that give the image a configuration that cannot work"
+  [ -n "$(get .test.badConfig.message)" ] ||
+    err 23 "test.badConfig.message must be set: what the image must say (an extended regular expression) when it refuses that configuration"
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

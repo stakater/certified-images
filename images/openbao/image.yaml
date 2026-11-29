@@ -58,6 +58,11 @@ test:
   # pinned upstream version (ADR-010, rule 22).
   version:
     command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on the published image, 2026-11-30.
+  badConfig:
+    command: ["server", "-config=/no/such/config.hcl"]
+    message: "error loading configuration"
 
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
 # security in development mode (in memory, unsealed, a fixed root token that

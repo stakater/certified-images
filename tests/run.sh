@@ -230,6 +230,23 @@ expect_fail "check-image: a version command next to a reason for none fails rule
 dir=$(ver version-none-empty '  version:\n    none: ""\n')
 expect_fail "check-image: no version without a reason fails rule 22" "rule 22:" scripts/check-image.sh "$dir"
 
+# rule 23 (ADR-010 layer 4; Hummingbird's "exit-on-invalid-kubeconfig"): an
+# image may say how it is given a bad configuration and what it must say. The
+# build then fails unless it exits non-zero with that message. Optional; when
+# present it must be complete.
+bad_config() { # <case-name> <lines to add under test:>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk -v block="$2" '{ print } /^  command: \["--help"\]/ { printf "%s", block }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(bad_config badconfig-good '  badConfig:\n    command: ["--config=/no/such/file"]\n    message: "no such file"\n')
+expect_pass "check-image: a bad-configuration check with a command and a message passes" scripts/check-image.sh "$dir"
+dir=$(bad_config badconfig-no-message '  badConfig:\n    command: ["--config=/no/such/file"]\n')
+expect_fail "check-image: a bad-configuration check without a message fails rule 23" "rule 23:.*message" scripts/check-image.sh "$dir"
+dir=$(bad_config badconfig-no-command '  badConfig:\n    message: "no such file"\n')
+expect_fail "check-image: a bad-configuration check without a command fails rule 23" "rule 23:.*command" scripts/check-image.sh "$dir"
+
 # rule 19 (story X.1, ADR-005): a Crossplane package is kind xpkg, says whether
 # it is a provider or a function, and carries /package.yaml. It needs no
 # smoke.port: scripts/xpkg-smoke.sh installs it into a real Crossplane.
