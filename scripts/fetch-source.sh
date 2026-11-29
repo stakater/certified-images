@@ -5,9 +5,11 @@
 # 1. Fetches upstream.commit, and only that commit.
 # 2. Fails unless the tag upstream.version points at that commit. A tag that
 #    was moved or re-pointed after we pinned it stops the build.
-# 3. Applies images/<name>/patches/*.patch, which may touch dependency
+# 3. Fetches each of build.extraSources the same way, into its path inside the
+#    main source (ADR-003 decision 10).
+# 4. Applies images/<name>/patches/*.patch, which may touch dependency
 #    manifests and lockfiles only.
-# 4. Removes upstream's vendor/ directory when image.yaml sets
+# 5. Removes upstream's vendor/ directory when image.yaml sets
 #    build.dropVendor (ADR-003 §7).
 # .git is left in place: Hermeto refuses a source directory that is not a git
 # repository. scripts/prefetch.sh removes it once the prefetch is done.
@@ -55,10 +57,54 @@ git -C "$OUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 head=$(git -C "$OUT" rev-parse HEAD)
 [ "$head" = "$COMMIT" ] || die "checked out $head, expected $COMMIT"
 
+# More pinned sources (ADR-003 decision 10): a part of the image that upstream
+# ships as a binary, built here from its own repository. Each is fetched at
+# exactly its commit into a path inside the main source. With a tag, the tag
+# must point at the commit; without one, the entry must say why (untagged).
+extras=$(printf '%s' "$JSON" | jq -c '(.build.extraSources // [])[]')
+while IFS= read -r extra; do
+  [ -n "$extra" ] || continue
+  e() { printf '%s' "$extra" | jq -r "$1 // \"\""; }
+  e_path=$(e .path)
+  e_repo=$(e .repo)
+  e_commit=$(e .commit)
+  e_version=$(e .version)
+  e_untagged=$(e .untagged)
+  [ -n "$e_path" ] && [ -n "$e_repo" ] && [ -n "$e_commit" ] || die "every build.extraSources entry needs path, repo and commit"
+  case "/$e_path/" in
+    //* | */../* | */./*) die "build.extraSources path '$e_path' must be a relative path inside the source directory" ;;
+  esac
+  [ ! -e "$OUT/$e_path" ] || die "build.extraSources path '$e_path' already exists in the main source"
+  if [ -n "$e_version" ]; then
+    e_refs=$(git ls-remote "$e_repo" "refs/tags/$e_version" "refs/tags/$e_version^{}") || die "could not list tags of $e_repo"
+    e_tag=$(printf '%s\n' "$e_refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
+    [ -n "$e_tag" ] || e_tag=$(printf '%s\n' "$e_refs" | awk 'NF { print $1 }' | head -n1)
+    [ -n "$e_tag" ] || die "tag $e_version not found in $e_repo"
+    [ "$e_tag" = "$e_commit" ] ||
+      die "tag $e_version of $e_repo points at $e_tag, not the pinned commit $e_commit. The tag moved, or image.yaml is wrong. Do not build."
+  else
+    [ -n "$e_untagged" ] ||
+      die "build.extraSources entry for $e_repo has no version (a tag). If there is no tag, set untagged to the reason and what identifies the commit."
+  fi
+  mkdir -p "$OUT/$e_path"
+  git -C "$OUT/$e_path" init -q
+  git -C "$OUT/$e_path" remote add origin "$e_repo"
+  git -C "$OUT/$e_path" fetch -q --depth 1 origin "$e_commit" || die "could not fetch commit $e_commit from $e_repo"
+  git -C "$OUT/$e_path" -c advice.detachedHead=false checkout -q FETCH_HEAD
+  e_head=$(git -C "$OUT/$e_path" rev-parse HEAD)
+  [ "$e_head" = "$e_commit" ] || die "checked out $e_head of $e_repo, expected $e_commit"
+  # Plain files from here on: patches are applied from the main source's
+  # root, and the build context must not carry git history.
+  rm -rf "$OUT/$e_path/.git"
+  echo "fetch-source: $e_repo ${e_version:-untagged} @ $e_commit -> $OUT/$e_path" >&2
+done <<EOF2
+$extras
+EOF2
+
 # Patches: dependency manifests and lockfiles only (ADR-003 §6).
 allowed() {
   case "$(basename "$1")" in
-    go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json) return 0 ;;
+    go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json | Cargo.lock) return 0 ;;
     *) return 1 ;;
   esac
 }

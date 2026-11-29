@@ -141,8 +141,10 @@ while IFS= read -r rel; do
   [ -z "$rel" ] && continue
   [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
 done <<<"$listed"
-bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or (((.fixes // []) | length) == 0)) | .patch // "(no patch)"')
-[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs"
+# One exception (ADR-003 decision 10): a deviation of kind "lockfile" adds a
+# lockfile upstream does not commit. It fixes nothing, but still needs a reason.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile deviation may leave fixes out)"
 
 # rule 13: the Partner Connect component ID is the placeholder or a real ID.
 # A typo here would push to the wrong repository.
@@ -232,6 +234,28 @@ if [ "$kind" = xpkg ]; then
     err 19 "Containerfile must COPY the package metadata to /package.yaml (Crossplane reads it from the image root)"
 elif printf '%s' "$JSON" | jq -e 'has("package")' >/dev/null; then
   err 19 "a package block is only for kind: xpkg"
+fi
+
+# rule 20: more pinned sources (ADR-003 decision 10). Each needs a path inside
+# the source directory, an https repository, a full commit, and either the tag
+# that points at it or a stated reason why there is none.
+if ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | type == "array"' >/dev/null; then
+  err 20 "build.extraSources must be a list"
+else
+  while IFS= read -r extra; do
+    [ -n "$extra" ] || continue
+    x() { printf '%s' "$extra" | jq -r "$1 // \"\""; }
+    x_path=$(x .path)
+    [[ "$x_path" =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]*$ ]] && [[ "$x_path" != *..* ]] ||
+      err 20 "build.extraSources path '$x_path' must be a relative path inside the source directory"
+    [[ "$(x .repo)" =~ ^https://[^[:space:]]+$ ]] || err 20 "build.extraSources repo must be an https:// URL, got '$(x .repo)'"
+    [[ "$(x .commit)" =~ ^[a-f0-9]{40}$ ]] || err 20 "build.extraSources commit must be 40 hex characters, got '$(x .commit)'"
+    if [ -z "$(x .version)" ] && [ -z "$(x .untagged)" ]; then
+      err 20 "build.extraSources entry '$x_path' needs version (the tag at that commit) or untagged (why there is no tag, and what identifies the commit)"
+    fi
+  done <<EOF2
+$(printf '%s' "$JSON" | jq -c '(.build.extraSources // [])[]')
+EOF2
 fi
 
 [ "$errors" -eq 0 ] || exit 1

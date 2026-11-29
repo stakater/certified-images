@@ -183,6 +183,7 @@ amount of care makes them safe.
 | Every other image built here | Apache-2.0 | Admitted |
 | PostgreSQL | PostgreSQL License | Used from Red Hat, not built here |
 | OpenBao | MPL-2.0 | Approved by the owner on 2026-11-28 |
+| function-kcl and the KCL engine (kcl-lang/kcl) | Apache-2.0, both | Admitted. ⚠️ The engine's 500-odd Rust crates have their own licences, not checked |
 | NetBird client | BSD-3-Clause | Requested 2026-11-28. Passes; NetBird already publishes a certified client |
 | NetBird management, signal, relay | AGPL-3.0 | Approved by the owner on 2026-11-28. To be optional where a product installs it at a customer's |
 

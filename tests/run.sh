@@ -382,6 +382,90 @@ d=$(fs_image vendor-nothing v1.0.0 "$SHA1") && printf 'build:\n  dropVendor: tru
 expect_fail "fetch-source: build.dropVendor with no vendor/ to drop fails" "vendor" \
   scripts/fetch-source.sh "$d" "$TMP/fs/vendor-nothing/src"
 
+# build.extraSources (ADR-003 decision 10, story K.1): a second pinned source,
+# fetched into the first one's tree. A throwaway second repository plays it.
+UP2="$TMP/upstream2"
+mkdir -p "$UP2"
+(
+  cd "$UP2" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  printf '[package]\nname = "engine"\nversion = "0.1.0"\n' >Cargo.toml
+  printf 'pub fn run() {}\n' >lib.rs
+  git add . && git commit -q -m one
+  git tag v0.1.0
+  printf '// two\n' >>lib.rs
+  git commit -q -am two
+) >/dev/null 2>&1
+ENG1=$(git -C "$UP2" rev-parse 'v0.1.0^{commit}')
+ENG2=$(git -C "$UP2" rev-parse HEAD)
+# fs_extra <case> <path> <commit> <last line of the entry>
+fs_extra() {
+  local d
+  d=$(fs_image "$1" v1.0.0 "$SHA1")
+  printf 'build:\n  extraSources:\n    - path: %s\n      repo: file://%s\n      commit: %s\n%s' "$2" "$UP2" "$3" "$4" >>"$d/image.yaml"
+  echo "$d"
+}
+d=$(fs_extra extra-untagged _sources/engine "$ENG2" '      untagged: no tag for this version; the commit that bumps it
+')
+expect_pass "fetch-source: an extra source without a tag is fetched at its commit, when it says why" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/extra-untagged/src' && grep -q two '$TMP/fs/extra-untagged/src/_sources/engine/lib.rs'"
+expect_pass "fetch-source: the main source is still there, and the extra one carries no git history" \
+  bash -c "[ -f '$TMP/fs/extra-untagged/src/go.mod' ] && [ ! -e '$TMP/fs/extra-untagged/src/_sources/engine/.git' ]"
+d=$(fs_extra extra-tagged _sources/engine "$ENG1" '      version: v0.1.0
+')
+expect_pass "fetch-source: an extra source with a tag at the pinned commit" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/extra-tagged/src' && [ -f '$TMP/fs/extra-tagged/src/_sources/engine/Cargo.toml' ] && ! grep -q two '$TMP/fs/extra-tagged/src/_sources/engine/lib.rs'"
+d=$(fs_extra extra-moved _sources/engine "$ENG2" '      version: v0.1.0
+')
+expect_fail "fetch-source: an extra source whose tag points at another commit fails" "v0.1.0 .* not .*$ENG2" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/extra-moved/src"
+d=$(fs_extra extra-silent _sources/engine "$ENG2" '')
+expect_fail "fetch-source: an extra source with neither a tag nor a reason for none fails" "untagged" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/extra-silent/src"
+d=$(fs_extra extra-escape ../outside "$ENG2" '      untagged: because
+')
+expect_fail "fetch-source: an extra source may not be put outside the source directory" "path" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/extra-escape/src"
+d=$(fs_extra extra-lock _sources/engine "$ENG2" '      untagged: because
+')
+mkdir -p "$d/patches" && printf '%s\n' 'diff --git a/_sources/engine/Cargo.lock b/_sources/engine/Cargo.lock' 'new file mode 100644' '--- /dev/null' '+++ b/_sources/engine/Cargo.lock' '@@ -0,0 +1 @@' '+version = 4' >"$d/patches/0001-add-lock.patch"
+expect_pass "fetch-source: a patch may add Cargo.lock to an extra source" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/extra-lock/src' && grep -q 'version = 4' '$TMP/fs/extra-lock/src/_sources/engine/Cargo.lock'"
+d=$(fs_extra extra-code _sources/engine "$ENG2" '      untagged: because
+')
+mkdir -p "$d/patches" && printf '%s\n' 'diff --git a/_sources/engine/evil.rs b/_sources/engine/evil.rs' 'new file mode 100644' '--- /dev/null' '+++ b/_sources/engine/evil.rs' '@@ -0,0 +1 @@' '+fn evil() {}' >"$d/patches/0001-code.patch"
+expect_fail "fetch-source: a patch may not add source code to an extra source" "evil.rs.*ADR-003" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/extra-code/src"
+
+# rule 20: the shape of build.extraSources, and rule 12's one exception: a
+# deviation that only adds a lockfile fixes no vulnerability.
+extra_yaml() { # <case> <commit> <last line>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk -v commit="$2" -v last="$3" '{ print } /^  prefetch:/ {
+    print "  extraSources:"; print "    - path: _sources/engine"
+    print "      repo: https://github.com/example/engine"; print "      commit: " commit; print last }' \
+    "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(extra_yaml extra-rule-good 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag for this version')
+expect_pass "check-image: a well-formed extra source passes rule 20" scripts/check-image.sh "$dir"
+dir=$(extra_yaml extra-rule-commit abc123 '      untagged: no tag for this version')
+expect_fail "check-image: an extra source without a full commit fails rule 20" "rule 20:.*commit" scripts/check-image.sh "$dir"
+dir=$(extra_yaml extra-rule-silent 0123456789abcdef0123456789abcdef01234567 '      note: nothing')
+expect_fail "check-image: an extra source with neither version nor untagged fails rule 20" "rule 20:.*untagged" scripts/check-image.sh "$dir"
+dir=$(mutate lockfile-deviation image.yaml 's/^consumers: \[\]/consumers: []/')
+mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
+printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n    reason: upstream commits no lockfile\n' >>"$dir/image.yaml"
+expect_pass "check-image: a lockfile deviation needs a reason but no fixes" scripts/check-image.sh "$dir"
+dir=$(mutate lockfile-no-reason image.yaml 's/^consumers: \[\]/consumers: []/')
+mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
+printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
+expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
+
 # ------------------------------------------------------------ check-vex.sh
 # NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
 VEX_NOW=1796083200
