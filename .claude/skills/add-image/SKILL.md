@@ -77,6 +77,9 @@ In `image.yaml`:
   version. The build fails unless the output names the pinned upstream
   version, which catches a build that compiled none in. If no flag prints it,
   set `test.version.none` to the reason, after trying.
+- If the image takes a configuration file, set `test.badConfig`: a `command`
+  that points it at one that does not exist, and the `message` it must give.
+  The build fails unless it exits non-zero and says so.
 - **Every image needs a functional test** (ADR-010, rule 21); "it starts" is
   not enough to publish. Add
   `images/<name>/functional/test.sh`: an executable that, given

@@ -52,6 +52,11 @@ test:
   version:
     entrypoint: dex
     command: ["version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on the published image, 2026-11-30.
+  badConfig:
+    command: ["dex", "serve", "/no/such/config.yaml"]
+    message: "failed to read config file"
 
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
 # security with a minimal config, and require the telemetry endpoint to report

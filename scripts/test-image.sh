@@ -177,6 +177,28 @@ else
   echo "ok   - reports no version, as image.yaml says: $(get .test.version.none | cut -c1-120)"
 fi
 
+# A bad configuration fails loudly (ADR-010 layer 4; copied from Hummingbird's
+# "exit-on-invalid-kubeconfig"). An image that starts anyway, or dies without
+# saying why, costs someone an evening.
+bargs=()
+while IFS= read -r arg; do [ -n "$arg" ] && bargs+=("$arg"); done < <(printf '%s' "$JSON" | jq -r '(.test.badConfig.command // [])[]')
+if [ "${#bargs[@]}" -gt 0 ]; then
+  bentry=$(get .test.badConfig.entrypoint)
+  bmessage=$(get .test.badConfig.message)
+  brun=("$ENGINE" run --rm --network=none --platform linux/amd64)
+  [ -z "$bentry" ] || brun+=(--entrypoint "$bentry")
+  if bout=$("${brun[@]}" "$REF" "${bargs[@]}" 2>&1); then
+    failures=$((failures + 1))
+    echo "FAIL - given a configuration that cannot work ('${bargs[*]}'), it exited 0"
+  elif printf '%s' "$bout" | grep -Eq -- "$bmessage"; then
+    echo "ok   - given a configuration that cannot work, it exits non-zero and says why ('${bargs[*]}')"
+  else
+    failures=$((failures + 1))
+    echo "FAIL - given a configuration that cannot work ('${bargs[*]}'), it exited non-zero but did not say /$bmessage/. It said:"
+    printf '%s\n' "$bout" | tail -n 6 | sed 's/^/       /'
+  fi
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "test-image: $REF passed"

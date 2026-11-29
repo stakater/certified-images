@@ -35,6 +35,12 @@ test:
   version:
     entrypoint: /kube-state-metrics
     command: ["version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on the published image, 2026-11-30.
+  badConfig:
+    entrypoint: /kube-state-metrics
+    command: ["--kubeconfig=/no/such/kubeconfig"]
+    message: "Error reading kubeconfig file"
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
 # security and require /healthz. It reads the Kubernetes API, so smoke/rbac.yaml
 # grants the test pod read access. functional/test.sh then checks it reports an
