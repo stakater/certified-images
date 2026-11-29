@@ -71,7 +71,8 @@ jq -n --arg ns "$NS" --arg sa "$sa" --arg url "$url" '{ apiVersion: "v1", kind: 
     metadata: { name: "functional", namespace: $ns },
     spec: {
       providerConfigRef: { name: "in-cluster", kind: "ProviderConfig" },
-      forProvider: { namespace: $ns, chart: { name: "smoke", url: $url } } } }
+      # The namespace exists, and the provider has no right to create one.
+      forProvider: { namespace: $ns, skipCreateNamespace: true, chart: { name: "smoke", url: $url } } } }
 ] }' | kubectl apply -f - >/dev/null
 
 release=releases.helm.m.crossplane.io/functional
