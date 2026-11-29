@@ -105,7 +105,7 @@ main.wrap { padding-top: 36px; padding-bottom: 72px; display: flex; flex-directi
 .table-box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
 .card .table-box { border: 0; border-radius: 0; background: none; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-table.wide { min-width: 940px; }
+table.wide { min-width: 1080px; }
 .card table { min-width: 560px; }
 .card table.wide { min-width: 860px; }
 th, td { padding: 12px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
@@ -117,7 +117,7 @@ tbody th { font-weight: 400; }
 .nowrap { white-space: nowrap; }
 .wrap-any { overflow-wrap: anywhere; }
 
-.pill { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 500; font-size: 14px; background: var(--line-soft); color: var(--ink-2); }
+.pill { white-space: nowrap; display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 500; font-size: 14px; background: var(--line-soft); color: var(--ink-2); }
 .pill.blue { background: var(--accent-bg); color: var(--accent-ink); }
 .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .ok { display: inline-flex; align-items: center; gap: 6px; color: var(--good); font-weight: 500; }

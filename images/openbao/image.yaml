@@ -1,0 +1,79 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+kind: container
+name: openbao
+displayName: Stakater build of OpenBao
+summary: "OpenBao secrets manager rebuilt from source on Red Hat UBI, without the web UI"
+description: >-
+  OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool; it is built without the web UI. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [openbao, secrets, vault, encryption, pki]
+
+upstream:
+  repo: https://github.com/openbao/openbao
+  # renovate: datasource=github-tags depName=openbao/openbao
+  version: v2.7.3
+  commit: 0439ef5812538733afb277b4445a54706edc1db7   # tag must dereference to this (ADR-003)
+  # MPL-2.0 is not on the list ADR-002 rule 1(b) admits without sign-off.
+  # Approved by the owner (Rasheed Amir) on 2026-11-28. What it asks of us is in
+  # docs/licences-tldr.md: the files we change stay public (our patches are in
+  # this repository) and the image says where its source is (its labels do).
+  license: MPL-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module
+  # replaces its api and sdk modules with ./api and ./sdk.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      One fixable HIGH vulnerability in a Go module, reported by both trivy
+      and grype on the first build (2026-11-28). Not fixed in v2.7.3,
+      upstream's latest release.
+    fixes: [CVE-2026-116587]
+    bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image, on purpose:
+#   - ⚠️ NO WEB UI. Upstream's release has it compiled in; this build does not,
+#     so /ui answers 404. The API and the bao command line are complete. Why:
+#     the UI is built with pnpm 10, and there is no pnpm 10 we can pin by
+#     digest and run with the network off (pnpm's own images start at 11, and
+#     pnpm 11 refuses this project's settings offline; tried 2026-11-28). To
+#     add once a pinned pnpm 10 exists (roadmap).
+#   - Modelled on upstream's "distroless" variant: the binary at /usr/bin/bao
+#     as the entrypoint, no entrypoint script, no extra packages. Upstream's
+#     UBI variant installs packages and wraps bao in a script; ours cannot
+#     install packages (the build has no network) and does not need them.
+#   - The commit date is not compiled in, so the same source gives the same
+#     binary. Version and commit are.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version"]
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security in development mode (in memory, unsealed, a fixed root token that
+# exists only for the test) and require the health endpoint. functional/test.sh
+# then stores and reads back a secret, and checks a wrong token is refused.
+smoke:
+  port: 8200
+  path: /v1/sys/health
+  args: ["server", "-dev", "-dev-no-store-token", "-dev-listen-address=0.0.0.0:8200", "-dev-root-token-id=smoke-root"]
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-11-28 for the images added that day: a rebuild of open-source software
+# on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # ⚠️ assumed (SCO); the product was not stated when the image was approved
