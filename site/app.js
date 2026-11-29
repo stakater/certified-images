@@ -6,6 +6,11 @@
 const PRODUCTS = { "multi-tenant-operator": "MTO", "stakater-cloud-orchestrator": "SCO", "reloader-enterprise": "Reloader", reloader: "Reloader" };
 const SIGNER = "stakater/certified-images/.github/workflows/build-certify.yaml";
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
+// Licences that let anyone use, change and ship the software as long as the
+// licence file and credits are kept. Anything else carries a duty to share
+// source and was approved by a person (docs/licences-tldr.md).
+const PERMISSIVE = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "PostgreSQL"];
+const LICENCE_GUIDE = "https://github.com/stakater/certified-images/blob/main/docs/licences-tldr.md";
 const MAX_ROWS = 300;
 
 function el(tag, attrs, ...children) {
@@ -58,6 +63,16 @@ function redhatText(image) {
 function redhatCell(image) {
   const s = image.redhat.status;
   return el("span", { class: s === "listed" ? "strong" : s === "not-listed" ? "bad" : "quiet" }, redhatText(image).replace(" to Red Hat", ""));
+}
+
+// The licence of the upstream project, and in a word what kind it is.
+function licenceCell(image) {
+  const id = image.upstream.license;
+  const open = PERMISSIVE.includes(id);
+  return [
+    el("span", { class: open ? "pill" : "pill warn" }, id),
+    el("div", { class: "sub" }, open ? "Permissive" : "Share-alike: source must stay available"),
+  ];
 }
 
 function copyButton(text, label, small) {
@@ -133,6 +148,7 @@ function renderCatalog(data, root, foot) {
         el("td", {}, el("span", { class: "mono nowrap" }, rel ? rel.tag : "not published"),
           i.container ? el("div", { class: "sub" }, megabytes(i.container.size) + " · " + i.container.architecture) : null),
         el("td", {}, products(i).join(", ") || "–"),
+        el("td", {}, licenceCell(i)),
         el("td", {},
           scan
             ? [scan.fixableCriticalHigh === 0 ? ok("No fixable critical or high") : el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high"),
@@ -151,10 +167,10 @@ function renderCatalog(data, root, foot) {
   const list = el("section", { id: "images", class: "stack" },
     el("div", { class: "tools" }, chips, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
     el("div", { class: "table-box" }, el("table", { class: "wide" },
-      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Used by", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
+      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Used by", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
     empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release, made when this page was generated. \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. An image is certified only when Red Hat's catalogue lists it."));
+    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release, made when this page was generated. \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -448,7 +464,7 @@ function renderImage(data, details, name, root, foot, crumb) {
         el("div", {}, el("dt", {}, "Size"), el("dd", {}, image.container ? megabytes(image.container.size) : "–")),
         el("div", {}, el("dt", {}, "Last built"), el("dd", {}, image.container ? day(image.container.created) : "–")),
         el("div", {}, el("dt", {}, "Used by"), el("dd", {}, products(image).join(", ") || "–")),
-        el("div", {}, el("dt", {}, "Licence"), el("dd", {}, image.upstream.license))),
+        el("div", {}, el("dt", {}, "Licence"), el("dd", {}, licenceCell(image)))),
       cveCard),
     ref
       ? el("div", { class: "pull" },
