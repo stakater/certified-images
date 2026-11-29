@@ -6,8 +6,9 @@
 # actually starts: labels match image.yaml, /licenses is populated, the user is
 # not root, the architecture is amd64, and the container exits 0 for
 # image.yaml's test.command, both as its own user and as an arbitrary UID in
-# group 0 (how OpenShift runs it). The container gets no network. For a
-# Crossplane package (kind xpkg) also that /package.yaml is a valid package.
+# group 0 (how OpenShift runs it). The container gets no network. Also the
+# checks every image must pass (scripts/check-hygiene.sh), and for a
+# Crossplane package (kind xpkg) that /package.yaml is a valid package.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -82,6 +83,40 @@ cid=$("$ENGINE" create --platform linux/amd64 "$REF")
 licenses=$("$ENGINE" export "$cid" | tar -t 2>/dev/null | grep -E '^licenses/.+[^/]$' || true)
 "$ENGINE" rm -f "$cid" >/dev/null
 present "/licenses holds files" "$licenses"
+
+# Checks applied to every image (ADR-010 layer 4): a numeric user, an
+# entrypoint, a safe PATH, no password hashes, no setuid files beyond the base
+# image's, nothing left behind by the build. scripts/check-hygiene.sh has the
+# list and where each is copied from.
+hy=$(mktemp -d)
+printf '%s' "$INSPECT" | jq '.[0].Config' >"$hy/config.json"
+cid=$("$ENGINE" create --platform linux/amd64 "$REF")
+"$ENGINE" export "$cid" >"$hy/rootfs.tar"
+"$ENGINE" rm -f "$cid" >/dev/null
+tar -tvf "$hy/rootfs.tar" >"$hy/files.txt" 2>/dev/null || true
+tar -xOf "$hy/rootfs.tar" etc/passwd >"$hy/passwd" 2>/dev/null || true
+tar -xOf "$hy/rootfs.tar" etc/shadow >"$hy/shadow" 2>/dev/null || rm -f "$hy/shadow"
+rm -f "$hy/rootfs.tar"
+# The base image's own setuid and setgid files are not ours to remove.
+base_registry=$(sed -n 's/^ARG BASE_REGISTRY=//p' "$DIR/Containerfile" | head -n 1)
+base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' "$DIR/Containerfile" | head -n 1)
+if [ -n "$base" ] && [ -n "$base_registry" ] && [ -n "$base_image" ]; then
+  if bid=$("$ENGINE" create --platform linux/amd64 "$base_registry/$base_image@$base" 2>/dev/null); then
+    "$ENGINE" export "$bid" | tar -tv 2>/dev/null |
+      awk '$1 !~ /^l/ { m = $1; if (substr(m, 4, 1) ~ /[sS]/ || substr(m, 7, 1) ~ /[sS]/) print $NF }' |
+      sed 's|^\./||' | sort -u >"$hy/base-setuid.txt"
+    "$ENGINE" rm -f "$bid" >/dev/null
+  else
+    failures=$((failures + 1))
+    echo "FAIL - could not read the base image $base_registry/$base_image@$base to compare its setuid files"
+  fi
+fi
+if "$ROOT/scripts/check-hygiene.sh" "$hy"; then
+  :
+else
+  failures=$((failures + 1))
+fi
+rm -rf "$hy"
 
 # A Crossplane package (kind xpkg, story X.1): Crossplane reads /package.yaml
 # from the image, so check it is there and is what the specification asks.

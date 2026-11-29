@@ -1,0 +1,1 @@
+{"User": "1001", "Entrypoint": ["/usr/local/bin/app"], "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/tmp"]}
