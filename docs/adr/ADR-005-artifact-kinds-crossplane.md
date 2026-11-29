@@ -47,7 +47,7 @@ Crossplane 2.5.0 and `crossplane-contrib/provider-kubernetes` v1.4.1, built on U
 - What the CLI did that we now do ourselves: it lints the package. `scripts/check-package.sh` checks the same rules of the specification, and the smoke test has Crossplane itself accept or refuse the package.
 
 ## Open questions (all must be answered before the first xpkg; this ADR stays Proposed until then)
-1. **Answered by the spike:** the pod runs the xpkg itself. ⚠️ Still to prove: that an xpkg built on our UBI runtime image passes `preflight check container`. The pull request that adds `images/provider-kubernetes` runs the preflight dry run on it; record the result here.
+1. **Answered.** The pod runs the xpkg itself (spike, 2026-11-27). An xpkg built on our UBI runtime image passes Red Hat's preflight: on 2026-11-29 the pull request that adds `images/provider-kubernetes` ran `preflight check container` (1.23.0, dry run, nothing submitted) on it and every check passed, among them HasLicense, HasRequiredLabel, RunAsNonRoot, LayerCountAcceptable, HasModifiedFiles and BasedOnUbi. That is the tool's verdict on the image, not Red Hat's answer to question 2.
 2. ⚠️ Does Red Hat accept Crossplane provider images as operands of a certified SCO operator? Ask our Red Hat partner contact; no public precedent found.
 3. SCO's Crossplane version: is it ≥ 1.20 for `rewriteImage`?
 4. Upjet providers are large (one image per family member). Measure build time and image count for one member before admitting a second.
