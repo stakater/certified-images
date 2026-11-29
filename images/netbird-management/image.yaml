@@ -1,0 +1,90 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# The control plane of a NetBird network. With netbird-signal and
+# netbird-relay it makes the server side; the client is BSD-3-Clause and
+# NetBird publishes its own certified image of it.
+#
+# The first image here compiled with cgo: the server embeds SQLite, which is
+# C. See the Containerfile for how the build checks the result still runs on
+# UBI (ADR-003 decision 9).
+kind: container
+name: netbird-management
+displayName: Stakater build of the NetBird management server
+summary: "NetBird management server rebuilt from source on Red Hat UBI"
+description: >-
+  The NetBird management server is the control plane of a NetBird private network: it holds the accounts, peers, groups and access policies, tells each peer which other peers it may reach, and serves the REST and gRPC APIs. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [netbird, vpn, wireguard, networking, management]
+
+upstream:
+  repo: https://github.com/netbirdio/netbird
+  # renovate: datasource=github-tags depName=netbirdio/netbird
+  version: v0.84.0
+  commit: 22eac80ddcb056b2c4738309240bda2711bafd98   # tag must dereference to this (ADR-003)
+  # The repository has two licences: BSD-3-Clause for most of it, AGPL-3.0 for
+  # management/, signal/, relay/ and combined/. This image is built from
+  # management/, so it is AGPL-3.0, which ADR-002 rule 1(b) does not admit
+  # without sign-off. Approved by the owner (Rasheed Amir) on 2026-11-28.
+  # What it asks of us is in docs/licences-tldr.md:
+  #   - the source of this exact build stays available: upstream at the pinned
+  #     commit plus the patches in this directory. /licenses/SOURCE in the image
+  #     says so;
+  #   - ⚠️ whoever runs this build as a service must let its users get that
+  #     source. The image cannot do that for them; a product that deploys it
+  #     must say where the source is, and should make it optional, because
+  #     some customers do not allow AGPL software on their systems.
+  license: AGPL-3.0-only
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in three Go modules, reported on the first
+      build (2026-11-28): five by trivy, one more by grype. Not fixed in
+      v0.84.0, upstream's latest release.
+    fixes: [CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, GHSA-hrxh-6v49-42gf, GO-2026-6865]
+    bumps:
+      - github.com/klauspost/compress v1.18.7 -> v1.20.2
+      - golang.org/x/net v0.58.0 -> v0.62.0
+      - google.golang.org/grpc v1.80.0 -> v1.83.2
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image, on purpose: none in layout. It follows
+# upstream's own UBI image (management/Dockerfile.ubi): the binary at
+# /go/bin/netbird-mgmt, the same entrypoint, default arguments and
+# unprivileged ports, and a data directory writable by group 0. The build date
+# is not compiled in.
+#
+# ⚠️ For an air-gapped install: by default the server downloads a geolocation
+# database from the internet at start-up and exits if it cannot. Set
+# NB_DISABLE_GEOLOCATION=true (seen 2026-11-29). It also reports anonymous
+# usage metrics unless started with --disable-anonymous-metrics.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+
+# Smoke test: it needs a configuration file and a writable data directory, so
+# it deploys itself (smoke/deploy.sh): one pod under restricted pod security,
+# SQLite on an emptyDir, the embedded identity provider, geolocation off.
+# functional/test.sh then creates the first user through the API, which goes
+# through the embedded SQLite, the part that needs cgo.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-11-28 for the images added that day: a rebuild of open-source software
+# on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO: private networks, in Stakater Cloud and optionally at a customer's (owner, 2026-11-28)
