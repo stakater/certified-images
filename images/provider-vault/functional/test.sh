@@ -66,6 +66,19 @@ if printf '%s\n' "$before" | grep -q '^made-by-provider/ '; then
 fi
 echo "ok   - control: the server has no secrets engine at made-by-provider/ yet"
 
+# A provider with hundreds of resource kinds has its CRDs created a while
+# after Crossplane reports it healthy. Wait for the ones this test uses.
+deadline=$(($(date +%s) + TIMEOUT * 3))
+for crd in mounts.vault.vault.m.upbound.io providerconfigs.vault.m.upbound.io; do
+  until kubectl wait "crd/$crd" --for=condition=Established --timeout=10s >/dev/null 2>&1; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "FAIL - the provider's Mount kind ($crd) was not available within $((TIMEOUT * 3))s" >&2
+      exit 1
+    fi
+    sleep 3
+  done
+done
+
 jq -n --arg ns "$NS" --arg token "$TOKEN" '{ apiVersion: "v1", kind: "List", items: [
   { apiVersion: "v1", kind: "Secret", metadata: { name: "functional-vault-credentials", namespace: $ns },
     stringData: { credentials: ({ token: $token } | tojson) } },

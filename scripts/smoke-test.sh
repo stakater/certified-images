@@ -28,8 +28,8 @@
 # requests (scripts/smoke-kind.sh), an OpenShift cluster later. On kind this
 # approximates OpenShift; it is not OpenShift.
 #
-# image.yaml's smoke block: port and path (required); env, args and files
-# (optional). files maps an absolute path to its content, for an image that
+# image.yaml's smoke block: port and path (required); env, args, files and
+# writable (optional). writable lists paths that get an empty volume each. files maps an absolute path to its content, for an image that
 # needs a config file to start.
 #
 # SMOKE_RUN_AS_USER  UID to run as (default 1000680000). Set it empty on
@@ -89,6 +89,9 @@ render() {
     # smoke.files: {"/abs/path": "content"}. Each becomes a key in one ConfigMap,
     # mounted read-only at its path.
     ((.smoke.files // {}) | to_entries | to_entries | map({ key: "file-\(.key)", path: .value.key, content: .value.value })) as $files
+    # smoke.writable: ["/abs/path"]. Each gets an empty volume: the root
+    # filesystem is read-only, and some images must write somewhere to work.
+    | ((.smoke.writable // []) | to_entries | map({ name: "writable-\(.key)", path: .value })) as $writable
     | [ (if ($files | length) > 0 then
         { apiVersion: "v1", kind: "ConfigMap", metadata: { name: "smoke-files" },
           data: ($files | map({ key: .key, value: .content }) | from_entries) }
@@ -122,12 +125,14 @@ render() {
               periodSeconds: 2,
               failureThreshold: 60
             }
-          } + (if ($files | length) > 0 then
-                { volumeMounts: ($files | map({ name: "smoke-files", mountPath: .path, subPath: .key, readOnly: true })) }
+          } + (if (($files | length) + ($writable | length)) > 0 then
+                { volumeMounts: (($files | map({ name: "smoke-files", mountPath: .path, subPath: .key, readOnly: true }))
+                    + ($writable | map({ name: .name, mountPath: .path }))) }
               else {} end))
         ]
-      } + (if ($files | length) > 0 then
-            { volumes: [ { name: "smoke-files", configMap: { name: "smoke-files" } } ] }
+      } + (if (($files | length) + ($writable | length)) > 0 then
+            { volumes: ((if ($files | length) > 0 then [ { name: "smoke-files", configMap: { name: "smoke-files" } } ] else [] end)
+                + ($writable | map({ name: .name, emptyDir: {} }))) }
           else {} end))
     } ]' | "$ENGINE" run --rm -i "$YQ_IMAGE" -P -o=yaml '.[] | split_doc'
 }

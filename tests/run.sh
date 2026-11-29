@@ -1092,6 +1092,18 @@ passes the declared environment|name: "?LOG_LEVEL
 passes the declared arguments|^ +- serve$
 never restarts on its own, so a crash is visible|restartPolicy: Never
 CASES
+# smoke.writable: paths the image must be able to write to get an empty
+# volume each, because the root filesystem is read-only. OpenCost priced every
+# node at zero without one at /var/configs (found 2026-11-29).
+while IFS='|' read -r name pattern; do
+  [ -z "$name" ] && continue
+  expect_pass "smoke-test: declared writable paths $name" rendered_has "$pattern"
+done <<'CASES'
+are mounted|mountPath: "?/var/lib/example
+are empty volumes|emptyDir: \{\}
+CASES
+dir=$(mutate writable-relative image.yaml 's|writable: \["/var/lib/example"\]|writable: ["var/lib/example"]|')
+expect_fail "check-image: a relative writable path fails rule 14 for a container too" "rule 14:.*smoke.writable" scripts/check-image.sh "$dir"
 # smoke.files: an image that needs a config file to start gets it mounted.
 while IFS='|' read -r name pattern; do
   [ -z "$name" ] && continue

@@ -21,6 +21,7 @@ smoke:
   env:
     LOG_LEVEL: debug
   args: ["serve", "--quiet"]
+  writable: ["/var/lib/example"]
   files:
     /etc/example/config.yaml: |
       listen: 0.0.0.0:8080

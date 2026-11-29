@@ -50,16 +50,11 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
-  # No functional test yet (ADR-010 rule: every image has one, or a waiver
-  # that runs out). Step 2 of story T.1.
-  functionalWaiver:
-    reason: >-
-      Its job is to configure a Keycloak server, so the test needs one running in the test namespace, pinned in tools.env, and a realm created through the provider and read back from Keycloak. Not written yet.
-    until: 2026-12-29
 
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
 # published image) under restricted pod security.
-# ⚠️ No functional test yet: see test.functionalWaiver above.
+# functional/test.sh then runs a Keycloak (KEYCLOAK_IMAGE in tools.env) in the
+# namespace and has the provider create a realm in it and delete it again.
 
 redhat:
   # Partner Connect container component (fill after creating the component,

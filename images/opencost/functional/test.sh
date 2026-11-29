@@ -53,14 +53,16 @@ while :; do
   [ -n "$total" ] && break
   if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "FAIL - OpenCost published no node_total_hourly_cost for node $node within $((TIMEOUT * 2))s" >&2
-    metrics | grep -c '^node_' >&2 || true
+    echo "  what it publishes about nodes:" >&2
+    metrics | grep '^node_' | head -n 8 | sed 's/^/    /' >&2 || true
     exit 1
   fi
   sleep 5
 done
 positive() { awk -v v="$1" 'BEGIN { exit !(v + 0 > 0) }'; }
 positive "$total" || {
-  echo "FAIL - the hourly price of node $node is '$total', expected a number above zero" >&2
+  echo "FAIL - the hourly price of node $node is '$total', expected a number above zero." >&2
+  echo "       Zero means OpenCost has no pricing: can it write to /var/configs?" >&2
   exit 1
 }
 echo "ok   - OpenCost priced node $node: $total per hour"

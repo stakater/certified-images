@@ -162,11 +162,7 @@ esac
 if [ -e "$DIR/smoke/deploy.sh" ]; then
   [ -x "$DIR/smoke/deploy.sh" ] || err 14 "smoke/deploy.sh is not executable"
 elif [ "$kind" = xpkg ]; then
-  # smoke.writable: paths the package's pod gets as empty writable
-  # directories; its root filesystem is read-only.
-  if ! printf '%s' "$JSON" | jq -e '(.smoke.writable // []) | type == "array" and all(.[]; type == "string" and startswith("/"))' >/dev/null; then
-    err 14 "smoke.writable must be a list of absolute paths"
-  fi
+  :
 else
   smoke_port=$(get .smoke.port)
   smoke_path=$(get .smoke.path)
@@ -177,6 +173,12 @@ else
     err 14 "smoke.files must map absolute paths to file contents"
   fi
   [[ "$smoke_path" == /* ]] || err 14 "smoke.path must be an HTTP path that answers 2xx when the image is healthy (starting with /), got '$smoke_path'"
+fi
+
+# smoke.writable, for any image without its own deploy script: paths its pod
+# gets as empty writable volumes, because the root filesystem is read-only.
+if ! printf '%s' "$JSON" | jq -e '(.smoke.writable // []) | type == "array" and all(.[]; type == "string" and startswith("/"))' >/dev/null; then
+  err 14 "smoke.writable must be a list of absolute paths"
 fi
 
 # rule 15: the label policy (ADR-009). The Containerfile must set every label

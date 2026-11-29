@@ -39,7 +39,7 @@ global tests; a published image can be tested), Docker Official Images
 | Functional test | crossplane, dex, etcd-backup-restore, etcd-druid, etcd-wrapper, function-kcl, kcp, kube-state-metrics, netbird-management, openbao, prometheus, provider-helm, provider-kubernetes, reloader-operator |
 | None | function-auto-ready, function-environment-configs, provider-keycloak, provider-vault, netbird-signal, netbird-relay, opencost |
 
-## Design, in steps. Each step is one pull request and ends demo-able.
+## Design, in steps. Each step is one or more pull requests and ends demo-able.
 
 **Step 1 — no image without a functional test (this pull request).**
 - `scripts/check-image.sh` rule 21: `functional/test.sh` exists and is
@@ -54,28 +54,57 @@ global tests; a published image can be tested), Docker Official Images
   - `function-auto-ready` and `function-environment-configs`: each in a real
     composition, next to **our function-kcl**, which makes the resources. A
     function that only marks or selects cannot be tested alone.
+  - `provider-keycloak`: a Keycloak runs in the test namespace (upstream's
+    image, `KEYCLOAK_IMAGE`); the provider creates a realm, Keycloak answers
+    for it, and it is deleted again.
 - Waivers until 2026-12-29, each with what its test needs:
-  - `provider-keycloak`: a Keycloak server to manage.
   - `netbird-signal`, `netbird-relay`: two NetBird peers; that is the NetBird
     stack test, which needs peers allowed to make a network interface.
 - Helper images come from `tools.env`: `OPENBAO_IMAGE` and
   `FUNCTION_KCL_IMAGE`, our own published builds, by digest.
 
-**Step 2 — the remaining three, and deeper scenarios.** Keycloak; the NetBird
-stack test; a second scenario for the images whose single one is thin. A
-review of every existing test against "its main jobs" (ADR-010 §3).
+**Step 2 — the remaining tests.** provider-keycloak (a Keycloak in the test
+namespace: done with step 1). The NetBird stack test for the signal and relay
+servers.
 
-**Step 3 — tests for every image.** Written once, run for all: survives a
-restart with its data; writes nothing outside its declared writable paths.
+**Step 3 — tests for every image, written once** (`docs/references.md` §10,
+the table of concrete checks). Run by `scripts/test-image.sh` on the built
+image, so they need no cluster:
+- the entrypoint passes a command through, where the image has a shell-less
+  equivalent: its own `--help` and `--version` (Docker `override-cmd`);
+- every shipped binary reports the pinned upstream version (Hummingbird
+  `versions`);
+- image metadata matches `image.yaml`: exposed ports, numeric USER,
+  entrypoint, working directory (Hummingbird `image-metadata`);
+- `PATH` has no `.`, empty or relative entry (Hummingbird `root-path-no-dot`);
+- no password hashes, no empty root password (Docker
+  `no-hard-coded-passwords`); no setuid or setgid files beyond the base
+  image's (dockle `CIS-DI-0008`);
+- it stops within 10 seconds of SIGTERM with exit code 0 (Hummingbird
+  `shutdown`);
+- a bad configuration gives a non-zero exit and a message, where the image
+  takes one (Hummingbird `exit-on-invalid-kubeconfig`).
+- **ours to add, nobody else does: it starts and serves with no network.**
 
-**Step 4 — upstream's chart with our image**, as a standard test where a
-chart exists.
+**Step 4 — more than one scenario per image.** Each functional test is
+reviewed against the list Hummingbird has for the same software, where it has
+one (etcd 13 scenarios, prometheus 7, dex 6, kube-state-metrics 6):
+persistence across a restart and a SIGKILL for the stateful ones, a
+configuration reload, TLS. The review's outcome per image is recorded in its
+`image.yaml`.
 
-**Step 5 — published digests are tested again**, daily, next to the re-scan:
-the smoke and functional tests take a registry reference.
+**Step 5 — upstream's chart with our image**, where a chart exists: install
+with the image overridden, then run the chart's own `helm test` (the
+`ct install` pattern).
 
-**Step 6 — the result travels with the image**: a signed attestation of what
-was tested, and a "tested" line on the catalogue site.
+**Step 6 — published digests are tested again**, daily, next to the re-scan,
+without rebuilding (Konflux's periodic integration tests, Hummingbird's
+`IMAGE_URL=`): the smoke and functional tests take a registry reference.
+
+**Step 7 — the result travels with the image**: an in-toto `test-result`
+attestation (`https://in-toto.io/attestation/test-result/v0.1`) listing the
+tests that passed, signed like the SBOM, and a "tested" line on the catalogue
+site.
 
 ## Checks (red first)
 
