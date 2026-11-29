@@ -60,8 +60,9 @@ test:
 
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
 # published image) under restricted pod security.
-# ⚠️ No functional test yet: it needs a Vault or OpenBao server to manage.
-# Our own OpenBao image is the obvious one to test against.
+# functional/test.sh then runs our own OpenBao (OPENBAO_IMAGE in tools.env)
+# in the namespace and has the provider enable a secrets engine on it and
+# disable it again.
 
 redhat:
   # Partner Connect container component (fill after creating the component,

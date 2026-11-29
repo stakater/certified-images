@@ -47,8 +47,9 @@ test:
 
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
 # published image) under restricted pod security.
-# ⚠️ No functional test: what it does needs a composition that calls it,
-# together with a function that creates resources.
+# functional/test.sh then runs a composition next to our own function-kcl
+# (FUNCTION_KCL_IMAGE in tools.env): the value of an EnvironmentConfig must
+# reach the next step, and must not when this function is left out.
 
 redhat:
   # Partner Connect container component (fill after creating the component,

@@ -93,6 +93,22 @@ Don't copy: apko/Wolfi as the runtime base. Red Hat certification needs UBI.
 
 Not readable: Red Hat's partner labelling guidance (docs.redhat.com refused automated access) and Iron Bank's label requirements (site unreachable). ⚠️ ADR-009 §6 depends on the first.
 
+## 10. Proving a rebuilt image works (added 2026-11-29)
+Looked up on 2026-11-29 for ADR-010. ✅ = the primary source was read that day; ⚠️ = not verified.
+
+| What we copy | Where | Used in |
+|---|---|---|
+| Per image, a container test file and a Kubernetes test file of hand-written scenarios; tests shared across version streams; tests applied to every image; the same runner can test a published image (`IMAGE_URL=`) | gitlab.com/redhat/hummingbird/containers: `images/<name>/tests-container.yml`, `tests-k8s.yml`, `ci/shared-tests/`, `ci/default-tests/`, `ci/global-tests/`, `ci/run_tests_k8s.sh`, `documentation/contributing/testing-images.md` ✅ | ADR-010 §2, §3, §4, §7 |
+| A small functional test per image, global tests for all images, tests reused across similar images | github.com/docker-library/official-images `test/` (`run.sh`, `config.sh`, `tests/<name>/run.sh`) ✅ | ADR-010 §3, §4 |
+| Package-level tests before the image exists; functional tests after build and before tagging; apps deployed with "the accepted Helm chart" on a throwaway cluster | chainguard.dev docs "How we build and test: images testing" ✅; wolfi-dev/os package files (`test:` blocks) ✅; `terraform-provider-imagetest` ✅. Chainguard's per-image tests are no longer public | ADR-010 §5 |
+| The consumer's end-to-end suite runs with the rebuilt image swapped in; blocking jobs reject a bad payload | docs.ci.openshift.org (ci-operator architecture; payload testing) ✅; `openshift/release` config for `openshift/prometheus` ✅ | ADR-010 §6 |
+| Integration tests run against each build and can be required before promotion | konflux-ci.dev/docs/testing/integration ✅ | ADR-010 §7 |
+| Test results published as a signed attestation | docs.docker.com/dhi/explore/test ✅ (docs only; no test source is public) | ADR-010 §8 |
+| Red Hat's certification tool checks structure only, nothing functional | github.com/redhat-openshift-ecosystem/openshift-preflight `internal/policy/container` ✅ | ADR-010 context |
+| Deploy each chart and run health, API and UI tests (goss, cypress, ginkgo) | bitnami/charts `TESTING.md` at commit `24a59d6` ✅; removed from `main` on 2025-10-01 | ADR-010 §5, historical |
+
+Not found at any vendor: running upstream's full end-to-end suite against each rebuilt image. ⚠️ Not verified: Iron Bank's `testing_manifest.yaml` (its sites refused connections), Fedora CI, whether Chainguard runs upstream suites, and how Rancher tests its hardened images (`rancher/image-build-etcd` has no image test).
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

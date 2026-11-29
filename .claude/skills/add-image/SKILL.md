@@ -72,12 +72,17 @@ In `image.yaml`:
   namespace under restricted pod security, and exit 0 only when it is up.
   An optional `smoke/cleanup.sh` removes what it created outside the
   namespace. See `images/crossplane/smoke/`, which installs upstream's chart.
-- If the image is a controller or does something observable in a cluster, add
+- **Every image needs a functional test** (ADR-010, rule 21); "it starts" is
+  not enough to publish. Add
   `images/<name>/functional/test.sh`: an executable that, given
   `TEST_NAMESPACE`, proves the image does its job and exits 0, using only
   `kubectl` in that namespace. Include a control case (the effect must NOT
   happen when it should not). Show it fails once by running it where the image
-  is not present, and say so in the PR. See
+  is not present, and say so in the PR. Cover the image's main jobs, not one.
+  If what it does needs something to talk to (a server, a second function),
+  run one in the namespace, pinned in `tools.env`. Only if the test truly
+  cannot be written yet, set `test.functionalWaiver` in `image.yaml` with a
+  reason and an `until` date at most 30 days ahead. See
   `images/reloader-operator/functional/test.sh`.
 - `consumers`: the product(s) from admission (d).
 - Do not add `staging.visibility: public`. Staging is private by default;

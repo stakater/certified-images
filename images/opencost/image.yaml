@@ -54,7 +54,9 @@ smoke:
   env:
     # OpenCost queries Prometheus at start-up and exits without an answer.
     # smoke/prometheus.yaml runs an empty one in the test namespace. The smoke
-    # test shows the image runs and serves; cost data is the product's test.
+    # test shows the image runs and serves. functional/test.sh then checks it
+    # prices the cluster's node. ⚠️ Cost allocation needs hours of container
+    # metrics and is not tested.
     PROMETHEUS_SERVER_ENDPOINT: http://prometheus:9090
 
 redhat:
