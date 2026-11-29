@@ -227,6 +227,24 @@ cluster is our build and not upstream's.*
 - **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
   certified operator (ADR-005 question 2).
 
+**Story T.1 — the factory proves each image works** 🔨 *(asked for by the owner 2026-11-29; planning: [t1-proven-images](planning/t1-proven-images.md); decision: ADR-010)*
+*As anyone deciding whether to use an image, I want the factory itself to show
+the image does its job, so that I do not have to take "it starts" on trust or
+find out in my own product.*
+- **Done:** every image has a functional test of its main jobs, tests that
+  apply to all images, upstream's chart installed with our image where there
+  is one, published digests tested again daily, and the result published with
+  the image.
+- **Steps:** seven, in the planning doc, each copied from a named source. Step 1: no image without a functional
+  test, or a waiver that runs out in 30 days.
+- **First finding, 2026-11-29:** OpenCost's new functional test failed on its
+  first run. With a read-only root filesystem and no volume at `/var/configs`
+  OpenCost cannot write its pricing, prices every node at zero, and stays
+  healthy. Upstream's image does the same. ⚠️ MTO must mount a writable volume
+  there; recorded in `images/opencost/image.yaml`.
+- **Why this exists:** seven of 21 images were published with no test of what
+  they do. What other vendors do was looked up first (`docs/references.md` §10).
+
 **Story K.1 — function-kcl with a KCL engine built here** 🔨 *(decided by the owner 2026-11-29; planning: [k1-second-source-kcl](planning/k1-second-source-kcl.md); decision: ADR-003 rev 6)*
 *As the SCO team, I want function-kcl with its KCL engine built from source by
 the factory, so that the engine SCO's compositions run on is not a binary

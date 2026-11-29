@@ -102,6 +102,7 @@ mutate() {
   local dir="$TMP/$1/image-good"
   mkdir -p "$dir"
   cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$dir/"
+  cp -R "$FIX/image-good/functional" "$dir/"
   sed -i.bak -e "$3" "$dir/$2" && rm -f "$dir/$2.bak"
   echo "$dir"
 }
@@ -147,7 +148,7 @@ expect_pass "check-image: FROM <earlier stage> and FROM scratch need no digest" 
 # rule 2 also restricts the name: it ends up in image references, secret names
 # and a CI matrix, so it must be a plain lowercase slug.
 bad="$TMP/badname/Bad_Name"
-mkdir -p "$bad" && cp "$FIX/image-good/Containerfile" "$bad/" &&
+mkdir -p "$bad" && cp "$FIX/image-good/Containerfile" "$bad/" && cp -R "$FIX/image-good/functional" "$bad/" &&
   sed -e 's/^name: image-good/name: Bad_Name/' "$FIX/image-good/image.yaml" >"$bad/image.yaml"
 expect_fail "check-image: a name that is not a lowercase slug fails rule 2" "rule 2:.*lowercase" scripts/check-image.sh "$bad"
 
@@ -168,6 +169,41 @@ printf 'deviations:\n  - patch: patches/0001-x.patch\n    reason: because\n' >>"
 expect_fail "check-image: a deviation that names no vulnerability fails rule 12" "rule 12:.*fixes" scripts/check-image.sh "$dir"
 
 expect_fail "check-image: missing directory fails" "" scripts/check-image.sh "$TMP/does-not-exist"
+
+# rule 21 (ADR-010, story T.1): no image without a functional test. An image
+# that has none yet says so with a waiver that names a reason and runs out
+# within 30 days. "Today" is 2026-12-01 here.
+RULE_NOW=1796083200
+no_test() { # <case-name> <yaml to append>: the good fixture without its functional test
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  rm -rf "$dir/functional"
+  printf '%b' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(no_test func-none '')
+expect_fail "check-image: an image with no functional test fails rule 21" "rule 21:.*functional" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+waived() { # <case-name> <reason> <until>: no functional test, a waiver with those (empty leaves the line out)
+  local dir
+  dir=$(no_test "$1" '')
+  awk -v reason="$2" -v until="$3" '{ print } /^  command: \["--help"\]/ {
+    print "  functionalWaiver:"
+    if (reason != "") print "    reason: " reason
+    if (until != "") print "    until: " until }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(waived func-waived 'needs a second peer to talk to' 2026-12-20)
+expect_pass "check-image: a waiver with a reason and a date within 30 days passes rule 21" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(waived func-no-reason '' 2026-12-20)
+expect_fail "check-image: a waiver without a reason fails rule 21" "rule 21:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(waived func-no-date later '')
+expect_fail "check-image: a waiver without a date fails rule 21" "rule 21:.*until" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(waived func-expired later 2026-11-20)
+expect_fail "check-image: a waiver whose date has passed fails rule 21" "rule 21:.*expired" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(waived func-too-far later 2027-03-01)
+expect_fail "check-image: a waiver more than 30 days ahead fails rule 21" "rule 21:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(waived func-both later 2026-12-20) && cp -R "$FIX/image-good/functional" "$dir/"
+expect_fail "check-image: a waiver next to a functional test fails rule 21" "rule 21:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
 # rule 19 (story X.1, ADR-005): a Crossplane package is kind xpkg, says whether
 # it is a provider or a function, and carries /package.yaml. It needs no
@@ -275,10 +311,10 @@ expect_fail "new-image: refuses a name that is not a lowercase slug" "lowercase"
 # check-image must flag exactly those four.
 scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh images/annotated 2>&1)
 scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
-if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 4" ]; then
-  ok "new-image: scaffold fails only rule 4 (licence), 11 (test command), 14 (smoke test) and 15 (tags)"
+if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 4" ]; then
+  ok "new-image: scaffold fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags) and 21 (functional test)"
 else
-  ko "new-image: scaffold fails only rules 4, 11, 14 and 15" "got: '$scaffold_rules'
+  ko "new-image: scaffold fails only rules 4, 11, 14, 15 and 21" "got: '$scaffold_rules'
 $scaffold_out"
 fi
 
@@ -1056,6 +1092,18 @@ passes the declared environment|name: "?LOG_LEVEL
 passes the declared arguments|^ +- serve$
 never restarts on its own, so a crash is visible|restartPolicy: Never
 CASES
+# smoke.writable: paths the image must be able to write to get an empty
+# volume each, because the root filesystem is read-only. OpenCost priced every
+# node at zero without one at /var/configs (found 2026-11-29).
+while IFS='|' read -r name pattern; do
+  [ -z "$name" ] && continue
+  expect_pass "smoke-test: declared writable paths $name" rendered_has "$pattern"
+done <<'CASES'
+are mounted|mountPath: "?/var/lib/example
+are empty volumes|emptyDir: \{\}
+CASES
+dir=$(mutate writable-relative image.yaml 's|writable: \["/var/lib/example"\]|writable: ["var/lib/example"]|')
+expect_fail "check-image: a relative writable path fails rule 14 for a container too" "rule 14:.*smoke.writable" scripts/check-image.sh "$dir"
 # smoke.files: an image that needs a config file to start gets it mounted.
 while IFS='|' read -r name pattern; do
   [ -z "$name" ] && continue
@@ -1173,7 +1221,7 @@ expect_pass "update-deviations: adds a deviation with the fixed IDs and the bump
 expect_pass "update-deviations: the rest of image.yaml is untouched" bash -c "
   scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.name == \"image-good\" and .upstream.version == \"v1.2.3\" and .smoke.port == 8080' >/dev/null && grep -q '# renovate: datasource=github-tags' '$d/image.yaml'"
 expect_pass "update-deviations: the result still passes the image rules (with the patch present)" bash -c "
-  cp '$FIX/image-good/Containerfile' '$d/' && mkdir -p '$d/patches' && : > '$d/patches/0001-bump-vulnerable-go-modules.patch' && scripts/check-image.sh '$d' >/dev/null"
+  cp '$FIX/image-good/Containerfile' '$d/' && cp -R '$FIX/image-good/functional' '$d/' && mkdir -p '$d/patches' && : > '$d/patches/0001-bump-vulnerable-go-modules.patch' && scripts/check-image.sh '$d' >/dev/null"
 d=$(dev_image 'deviations:
   - patch: patches/0001-bump-vulnerable-go-modules.patch
     reason: earlier
@@ -1264,9 +1312,9 @@ dir=$(mutate smoke-deploy-notexec image.yaml '/^smoke:/,/^      mode: test/d') &
 expect_fail "check-image: a smoke/deploy.sh that is not executable fails rule 14" "rule 14:" scripts/check-image.sh "$dir"
 
 # rule 17
-dir=$(mutate functional-no-test image.yaml 's/^consumers: \[\]/consumers: []/') && mkdir -p "$dir/functional" && touch "$dir/functional/notes.txt"
+dir=$(mutate functional-no-test image.yaml 's/^consumers: \[\]/consumers: []/') && rm -f "$dir/functional/test.sh" && touch "$dir/functional/notes.txt"
 expect_fail "check-image: functional/ without test.sh fails rule 17" "rule 17:" scripts/check-image.sh "$dir"
-dir=$(mutate functional-not-exec image.yaml 's/^consumers: \[\]/consumers: []/') && mkdir -p "$dir/functional" && echo '#!/usr/bin/env bash' >"$dir/functional/test.sh"
+dir=$(mutate functional-not-exec image.yaml 's/^consumers: \[\]/consumers: []/') && rm -f "$dir/functional/test.sh" && echo '#!/usr/bin/env bash' >"$dir/functional/test.sh"
 expect_fail "check-image: a functional/test.sh that is not executable fails rule 17" "rule 17:" scripts/check-image.sh "$dir"
 dir=$(mutate functional-ok image.yaml 's/^consumers: \[\]/consumers: []/') && mkdir -p "$dir/functional" && echo '#!/usr/bin/env bash' >"$dir/functional/test.sh" && chmod +x "$dir/functional/test.sh"
 expect_pass "check-image: an executable functional/test.sh passes" scripts/check-image.sh "$dir"

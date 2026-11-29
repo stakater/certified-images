@@ -162,11 +162,7 @@ esac
 if [ -e "$DIR/smoke/deploy.sh" ]; then
   [ -x "$DIR/smoke/deploy.sh" ] || err 14 "smoke/deploy.sh is not executable"
 elif [ "$kind" = xpkg ]; then
-  # smoke.writable: paths the package's pod gets as empty writable
-  # directories; its root filesystem is read-only.
-  if ! printf '%s' "$JSON" | jq -e '(.smoke.writable // []) | type == "array" and all(.[]; type == "string" and startswith("/"))' >/dev/null; then
-    err 14 "smoke.writable must be a list of absolute paths"
-  fi
+  :
 else
   smoke_port=$(get .smoke.port)
   smoke_path=$(get .smoke.path)
@@ -177,6 +173,12 @@ else
     err 14 "smoke.files must map absolute paths to file contents"
   fi
   [[ "$smoke_path" == /* ]] || err 14 "smoke.path must be an HTTP path that answers 2xx when the image is healthy (starting with /), got '$smoke_path'"
+fi
+
+# smoke.writable, for any image without its own deploy script: paths its pod
+# gets as empty writable volumes, because the root filesystem is read-only.
+if ! printf '%s' "$JSON" | jq -e '(.smoke.writable // []) | type == "array" and all(.[]; type == "string" and startswith("/"))' >/dev/null; then
+  err 14 "smoke.writable must be a list of absolute paths"
 fi
 
 # rule 15: the label policy (ADR-009). The Containerfile must set every label
@@ -256,6 +258,35 @@ else
   done <<EOF2
 $(printf '%s' "$JSON" | jq -c '(.build.extraSources // [])[]')
 EOF2
+fi
+
+# rule 21: no image without a functional test (ADR-010, story T.1). "It
+# starts" is not "it works". An image that has no test yet says so with
+# test.functionalWaiver: a reason, and a date at most 30 days ahead on which
+# the waiver runs out and this rule fails. NOW (epoch seconds) overrides the
+# current time; tests use it.
+waiver=$(printf '%s' "$JSON" | jq -c '.test.functionalWaiver // empty')
+if [ -e "$DIR/functional/test.sh" ]; then
+  [ -z "$waiver" ] || err 21 "test.functionalWaiver is set, but the image has a functional test: remove the waiver"
+elif [ -z "$waiver" ]; then
+  err 21 "no functional test: add functional/test.sh, a test of what the image does (ADR-010). If it cannot be written yet, set test.functionalWaiver with a reason and an until date"
+else
+  w_reason=$(printf '%s' "$waiver" | jq -r '.reason // ""')
+  w_until=$(printf '%s' "$waiver" | jq -r '.until // ""')
+  [ -n "$w_reason" ] || err 21 "test.functionalWaiver needs a reason: what the functional test is waiting for"
+  if ! [[ "$w_until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    err 21 "test.functionalWaiver needs until, a date (YYYY-MM-DD) on which the waiver runs out, got '$w_until'"
+  else
+    w_state=$(jq -rn --arg until "$w_until" --argjson now "${NOW:-$(date +%s)}" '
+      (($until + "T23:59:59Z") | fromdateiso8601) as $end
+      | if $end < $now then "expired" elif ($end - $now) > (31 * 86400) then "far" else "ok" end') || w_state=unreadable
+    case "$w_state" in
+      ok) ;;
+      expired) err 21 "test.functionalWaiver expired on $w_until: write the functional test" ;;
+      far) err 21 "test.functionalWaiver until $w_until is more than 30 days ahead" ;;
+      *) err 21 "test.functionalWaiver until '$w_until' is not a date" ;;
+    esac
+  fi
 fi
 
 [ "$errors" -eq 0 ] || exit 1

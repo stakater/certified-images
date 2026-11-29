@@ -93,6 +93,45 @@ Don't copy: apko/Wolfi as the runtime base. Red Hat certification needs UBI.
 
 Not readable: Red Hat's partner labelling guidance (docs.redhat.com refused automated access) and Iron Bank's label requirements (site unreachable). ⚠️ ADR-009 §6 depends on the first.
 
+## 10. Proving a rebuilt image works (added 2026-11-29)
+Looked up on 2026-11-29 for ADR-010. ✅ = the primary source was read that day; ⚠️ = not verified.
+
+| What we copy | Where | Used in |
+|---|---|---|
+| Per image, a container test file and a Kubernetes test file of hand-written scenarios; tests shared across version streams; tests applied to every image; the same runner can test a published image (`IMAGE_URL=`) | gitlab.com/redhat/hummingbird/containers: `images/<name>/tests-container.yml`, `tests-k8s.yml`, `ci/shared-tests/`, `ci/default-tests/`, `ci/global-tests/`, `ci/run_tests_k8s.sh`, `documentation/contributing/testing-images.md` ✅ | ADR-010 §2, §3, §4, §7 |
+| A small functional test per image, global tests for all images, tests reused across similar images | github.com/docker-library/official-images `test/` (`run.sh`, `config.sh`, `tests/<name>/run.sh`) ✅ | ADR-010 §3, §4 |
+| Package-level tests before the image exists; functional tests after build and before tagging; apps deployed with "the accepted Helm chart" on a throwaway cluster | chainguard.dev docs "How we build and test: images testing" ✅; wolfi-dev/os package files (`test:` blocks) ✅; `terraform-provider-imagetest` ✅. Chainguard's per-image tests are no longer public | ADR-010 §5 |
+| The consumer's end-to-end suite runs with the rebuilt image swapped in; blocking jobs reject a bad payload | docs.ci.openshift.org (ci-operator architecture; payload testing) ✅; `openshift/release` config for `openshift/prometheus` ✅ | ADR-010 §6 |
+| Integration tests run against each build and can be required before promotion | konflux-ci.dev/docs/testing/integration ✅ | ADR-010 §7 |
+| Test results published as a signed attestation | docs.docker.com/dhi/explore/test ✅ (docs only; no test source is public) | ADR-010 §8 |
+| Red Hat's certification tool checks structure only, nothing functional | github.com/redhat-openshift-ecosystem/openshift-preflight `internal/policy/container` ✅ | ADR-010 context |
+| Deploy each chart and run health, API and UI tests (goss, cypress, ginkgo) | bitnami/charts `TESTING.md` at commit `24a59d6` ✅; removed from `main` on 2025-10-01 | ADR-010 §5, historical |
+
+**The concrete checks others run** (second look, 2026-11-29; every line read in the source that day unless marked ⚠️):
+
+| Check | Who, and where | Our state |
+|---|---|---|
+| For every image: the entrypoint passes an arbitrary command through; the timezone is UTC; no password hashes or empty root password in `/etc/passwd`, `/etc/shadow` | Docker Official Images `test/config.sh` `globalTests`: `override-cmd`, `utc`, `no-hard-coded-passwords` | Not done |
+| For every image: `PATH` has no `.`, empty or relative entry; required labels are set and the description labels agree; more than one layer; OS release files consistent | Hummingbird `ci/global-tests/tests-container.yml`: `root-path-no-dot`, `labels-metadata`, `chunkah-layers`, `system-release` | Labels done (ADR-009); the rest not |
+| For every runtime image: no RPM database; the working directory is writable for the default user | Hummingbird `ci/default-tests/tests-container.yml` | Not applicable as is: we build on UBI minimal, which has one |
+| For every image: non-root, no extra capabilities, read-only root filesystem | Chainguard, images-testing page | Done (smoke test) |
+| Per image, `image-metadata`: exposed ports, numeric USER, entrypoint, working directory, HOME, volumes | Hummingbird etcd, dex, kube-state-metrics `tests-container.yml` | Partly (labels, user) |
+| Per image, `version`: every shipped binary reports the pinned version | Hummingbird `versions` | Not done |
+| Per image, `arbitrary-uid` with a writable volume (`--user 12345:0`) | Hummingbird, 13 images | Done (smoke test), without a volume for most |
+| Per image, `shutdown`: stops within 10 seconds of SIGTERM with exit code 0 | Hummingbird etcd `shutdown`; k6, pgbouncer | Not done |
+| Stateful images, `persistence`: data survives a stop and start, and a SIGKILL | Hummingbird prometheus, etcd, dex; Docker `redis-basics-persistent` | Not done |
+| A negative path: a bad configuration gives a non-zero exit and a message | Hummingbird kube-state-metrics `exit-on-invalid-kubeconfig` | Not done |
+| The bundled default configuration passes the tool's own checker | Hummingbird prometheus `cli-and-default-config` (`promtool check config`) | Not done |
+| Several scenarios per image: etcd has 13 (cluster of three, leader stop, mutual TLS, snapshot and restore, authentication); prometheus 7 (reload, TLS and basic auth, persistence); dex 6; kube-state-metrics 6 | Hummingbird `images/<name>/tests-container.yml`, `ci/shared-tests/` | One scenario each |
+| Setuid and setgid files; stray files (`.git`, caches) | dockle `CIS-DI-0008`, `DKL-LI-0003` | Not done |
+| Chart install, then the chart's own tests, with the image overridden | `ct install --helm-extra-set-args` and `helm test` (helm.sh docs; helm/chart-testing) | Crossplane only, without `helm test` |
+| The published image tested again on a schedule, nothing rebuilt | Konflux periodic integration tests (a CronJob labels the latest snapshot); Hummingbird `IMAGE_URL=` | Not done |
+| Results as a signed attestation | in-toto `https://in-toto.io/attestation/test-result/v0.1` (`result`, `configuration`, `passedTests`, `failedTests`, `url`); attached with `cosign attest --type <URI>` or `actions/attest` `predicate-type`. Docker Hardened Images uses its own type with a CTRF report. A SLSA verification summary is for policy decisions, not test results | Not done |
+
+Nobody we read tests behaviour with **no network** at run time. For an air-gapped product that is ours to add. ⚠️ Not verified: OpenShift's image guidelines and Red Hat's certification policy guide (both refused automated access); Iron Bank. Chainguard's and Wolfi's per-image tests for the software we build are no longer public; Hummingbird has no image, and so no tests, for Keycloak, Crossplane, OpenCost or OpenBao.
+
+Not found at any vendor: running upstream's full end-to-end suite against each rebuilt image. ⚠️ Not verified: Iron Bank's `testing_manifest.yaml` (its sites refused connections), Fedora CI, whether Chainguard runs upstream suites, and how Rancher tests its hardened images (`rancher/image-build-etcd` has no image test).
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

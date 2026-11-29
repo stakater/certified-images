@@ -54,8 +54,17 @@ smoke:
   env:
     # OpenCost queries Prometheus at start-up and exits without an answer.
     # smoke/prometheus.yaml runs an empty one in the test namespace. The smoke
-    # test shows the image runs and serves; cost data is the product's test.
+    # test shows the image runs and serves. functional/test.sh then checks it
+    # prices the cluster's node. ⚠️ Cost allocation needs hours of container
+    # metrics and is not tested.
     PROMETHEUS_SERVER_ENDPOINT: http://prometheus:9090
+  # ⚠️ OpenCost must be able to write to /var/configs. It writes its pricing
+  # there at start-up, and if it cannot (a read-only root filesystem with no
+  # volume) it logs "No pricing found ... setting values to 0", reports every
+  # price as zero, and stays healthy. Found by the functional test on
+  # 2026-11-29; upstream's image behaves the same. A product that deploys this
+  # image must mount a writable volume at /var/configs.
+  writable: ["/var/configs"]
 
 redhat:
   # Partner Connect container component "Stakater build of OpenCost".

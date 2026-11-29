@@ -53,7 +53,8 @@ test:
 
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
 # published image) under restricted pod security.
-# ⚠️ No functional test: what it does needs a Keycloak to manage.
+# functional/test.sh then runs a Keycloak (KEYCLOAK_IMAGE in tools.env) in the
+# namespace and has the provider create a realm in it and delete it again.
 
 redhat:
   # Partner Connect container component (fill after creating the component,
