@@ -88,11 +88,30 @@ restart() { # <extra arguments for kubectl delete>: remove the pod and make it a
   kubectl -n "$NS" wait --for=condition=Ready pod/prometheus --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1
 }
 
-before=$(date +%s)
-if [ "$(value_at "$before")" != "1" ]; then
+# marked: a moment (unix time, whole seconds) at which a sample taken in the
+# 20 seconds before it is stored. A sample scraped in the current second is
+# newer than that second's start, so asking once can miss it (seen in CI,
+# 2026-11-30); ask until one is there.
+marked() {
+  local deadline t count
+  deadline=$(($(date +%s) + TIMEOUT))
+  while :; do
+    t=$(date +%s)
+    count=$(kubectl get --raw "$PROXY/api/v1/query?query=count_over_time(up%7Bjob%3D%22prometheus%22%7D%5B20s%5D)&time=$t" 2>/dev/null |
+      jq -r '.data.result[0].value[1] // "0"')
+    if [ "$count" != "0" ] && [ "$(value_at "$t")" = "1" ]; then
+      printf '%s' "$t"
+      return 0
+    fi
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    sleep 3
+  done
+}
+
+before=$(marked) || {
   echo "FAIL - persistence: no stored sample to look for before the restart" >&2
   exit 1
-fi
+}
 restart "" || {
   echo "FAIL - persistence: Prometheus did not come back after being stopped" >&2
   kubectl -n "$NS" logs prometheus --tail=15 >&2 || true
@@ -106,15 +125,12 @@ echo "ok   - what it stored before a clean stop is still there after it starts a
 
 # Killed, with no chance to write anything out: it must replay its
 # write-ahead log. Wait for a sample taken since the restart first.
-deadline=$(($(date +%s) + TIMEOUT))
-until [ "$(kubectl get --raw "$PROXY/api/v1/query?query=count_over_time(up%7Bjob%3D%22prometheus%22%7D%5B20s%5D)" 2>/dev/null | jq -r '.data.result[0].value[1] // "0"')" != "0" ]; do
-  if [ "$(date +%s)" -ge "$deadline" ]; then
-    echo "FAIL - persistence: no new sample within ${TIMEOUT}s of the restart" >&2
-    exit 1
-  fi
-  sleep 3
-done
-again=$(date +%s)
+# After 21 seconds, a sample from the last 20 was taken since the restart.
+sleep 21
+again=$(marked) || {
+  echo "FAIL - persistence: no new sample within ${TIMEOUT}s of the restart" >&2
+  exit 1
+}
 restart "--grace-period=0 --force" || {
   echo "FAIL - persistence: Prometheus did not come back after being killed" >&2
   kubectl -n "$NS" logs prometheus --tail=15 >&2 || true
