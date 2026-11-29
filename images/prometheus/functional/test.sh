@@ -7,6 +7,8 @@
 #     the result and answers a query for it;
 #   - it serves its web UI, which shows the UI built in this image's build was
 #     put into the binary.
+#   - what it stored survives a clean restart, and survives being killed (its
+#     write-ahead log is replayed).
 # Control: a query for a job that does not exist returns nothing, so a result
 # for the real job is not just "every query returns something".
 set -euo pipefail
@@ -60,3 +62,66 @@ kubectl get --raw "$PROXY$asset" >/dev/null || {
   exit 1
 }
 echo "ok   - the web UI built into the binary is served, page and script"
+
+# Persistence (ADR-010 layer 3; copied from Hummingbird's "persistence" test
+# for Prometheus): what it stored survives a restart, and survives being
+# killed. The data directory is a volume that outlives the pod
+# (smoke/deploy.sh), so the pod can be removed and made again from its own
+# definition.
+value_at() { # <unix time>: up{job="prometheus"} as stored at that moment, or nothing
+  kubectl get --raw "$PROXY/api/v1/query?query=up%7Bjob%3D%22prometheus%22%7D&time=$1" 2>/dev/null |
+    jq -r '.data.result[0].value[1] // ""'
+}
+restart() { # <extra arguments for kubectl delete>: remove the pod and make it again
+  local spec
+  spec=$(kubectl -n "$NS" get pod prometheus -o json | jq '{
+    apiVersion, kind,
+    metadata: { name: .metadata.name, labels: .metadata.labels },
+    spec: (.spec | del(.nodeName, .serviceAccount, .serviceAccountName, .tolerations, .priority, .preemptionPolicy,
+      .schedulerName, .dnsPolicy, .enableServiceLinks, .terminationGracePeriodSeconds)) }')
+  # shellcheck disable=SC2086 # the extra arguments are several words on purpose
+  kubectl -n "$NS" delete pod prometheus --wait=true --timeout=90s $1 >/dev/null 2>&1
+  # A forced delete returns before the old process is gone; give it a moment
+  # to let go of the data directory.
+  sleep 5
+  printf '%s' "$spec" | kubectl -n "$NS" apply -f - >/dev/null
+  kubectl -n "$NS" wait --for=condition=Ready pod/prometheus --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1
+}
+
+before=$(date +%s)
+if [ "$(value_at "$before")" != "1" ]; then
+  echo "FAIL - persistence: no stored sample to look for before the restart" >&2
+  exit 1
+fi
+restart "" || {
+  echo "FAIL - persistence: Prometheus did not come back after being stopped" >&2
+  kubectl -n "$NS" logs prometheus --tail=15 >&2 || true
+  exit 1
+}
+if [ "$(value_at "$before")" != "1" ]; then
+  echo "FAIL - persistence: the sample stored before a clean restart is gone" >&2
+  exit 1
+fi
+echo "ok   - what it stored before a clean stop is still there after it starts again"
+
+# Killed, with no chance to write anything out: it must replay its
+# write-ahead log. Wait for a sample taken since the restart first.
+deadline=$(($(date +%s) + TIMEOUT))
+until [ "$(kubectl get --raw "$PROXY/api/v1/query?query=count_over_time(up%7Bjob%3D%22prometheus%22%7D%5B20s%5D)" 2>/dev/null | jq -r '.data.result[0].value[1] // "0"')" != "0" ]; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "FAIL - persistence: no new sample within ${TIMEOUT}s of the restart" >&2
+    exit 1
+  fi
+  sleep 3
+done
+again=$(date +%s)
+restart "--grace-period=0 --force" || {
+  echo "FAIL - persistence: Prometheus did not come back after being killed" >&2
+  kubectl -n "$NS" logs prometheus --tail=15 >&2 || true
+  exit 1
+}
+if [ "$(value_at "$again")" != "1" ] || [ "$(value_at "$before")" != "1" ]; then
+  echo "FAIL - persistence: samples stored before it was killed are gone (before the first restart: '$(value_at "$before")', before the kill: '$(value_at "$again")')" >&2
+  exit 1
+fi
+echo "ok   - what it stored survives being killed: it replays its write-ahead log"
