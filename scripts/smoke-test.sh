@@ -155,7 +155,8 @@ test_env() { # runs a script of the image with what it may know
   TEST_NAMESPACE="$NS" TEST_IMAGE="$REF" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
     TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" \
     TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
-    TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" "$@"
+    TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" \
+    TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" "$@"
 }
 cleanup() {
   # What the image's own deploy script created outside the namespace.

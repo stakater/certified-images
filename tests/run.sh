@@ -188,6 +188,15 @@ dir=$(xpkg xpkg-bad-type) && sed -i.bak -e 's/^  type: provider/  type: configur
 expect_fail "check-image: an xpkg of an unknown type fails rule 19" "rule 19:.*package.type" scripts/check-image.sh "$dir"
 dir=$(xpkg xpkg-no-file) && sed -i.bak -e '/package.yaml/d' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
 expect_fail "check-image: an xpkg whose Containerfile writes no /package.yaml fails rule 19" "rule 19:.*/package.yaml" scripts/check-image.sh "$dir"
+# smoke.writable (story X.1): paths a package's pod gets as empty writable
+# directories, since its root filesystem is read-only. provider-helm keeps
+# Helm's cache under /tmp.
+dir=$(xpkg xpkg-writable) && printf 'smoke:\n  writable: ["/tmp"]\n' >>"$dir/image.yaml"
+expect_pass "check-image: an xpkg may name writable paths for its smoke test" scripts/check-image.sh "$dir"
+dir=$(xpkg xpkg-writable-relative) && printf 'smoke:\n  writable: ["tmp"]\n' >>"$dir/image.yaml"
+expect_fail "check-image: a writable path that is not absolute fails rule 14" "rule 14:.*smoke.writable" scripts/check-image.sh "$dir"
+dir=$(xpkg xpkg-writable-string) && printf 'smoke:\n  writable: /tmp\n' >>"$dir/image.yaml"
+expect_fail "check-image: smoke.writable that is not a list fails rule 14" "rule 14:.*smoke.writable" scripts/check-image.sh "$dir"
 dir=$(mutate container-with-package image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
 expect_fail "check-image: a container with a package block fails rule 19" "rule 19:.*kind: xpkg" scripts/check-image.sh "$dir"
 
