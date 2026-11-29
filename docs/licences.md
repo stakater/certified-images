@@ -180,7 +180,7 @@ amount of care makes them safe.
 
 | Image | Licence | Status |
 |---|---|---|
-| All ten images built here | Apache-2.0 | Admitted |
+| Every other image built here | Apache-2.0 | Admitted |
 | PostgreSQL | PostgreSQL License | Used from Red Hat, not built here |
 | OpenBao | MPL-2.0 | Approved by the owner on 2026-11-28 |
 | NetBird client | BSD-3-Clause | Requested 2026-11-28. Passes; NetBird already publishes a certified client |
