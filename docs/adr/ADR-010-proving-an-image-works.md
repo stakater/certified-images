@@ -19,7 +19,7 @@ An image is proven by layers, cheapest first. Each layer names who it is copied 
 5. **Upstream's chart, installed with our image**, where upstream ships one. *Chainguard, Bitnami (historical).* Done for Crossplane only.
 6. **Images that only work together are tested together** (stacks). Have it for etcd. *OpenShift's payload tests.*
 7. **A test takes any image reference**, so the published digests are tested again on a schedule, next to the daily re-scan. *Hummingbird `IMAGE_URL=`, Konflux's periodic integration tests.* Built: `.github/workflows/retest.yaml` does it daily and keeps one issue per image that fails.
-8. **The result is published with the image**, as a signed attestation, and shown on the catalogue site. *Docker Hardened Images.* Not built yet.
+8. **The result is published with the image**, as a signed attestation, and shown on the catalogue site. *Docker Hardened Images; the in-toto `test-result` predicate.* Built for the attestation: `scripts/test-result.sh` lists every check that passed, from the tests' own logs, and the publish step signs it and attaches it to the image with predicate type `https://in-toto.io/attestation/test-result/v0.1`. An image under a functional-test waiver gets `WARNED`, never `PASSED`. Not built yet: showing it on the catalogue site.
 
 Not doing, and why: **running upstream's own end-to-end suite per image** as a standing gate. No reference does it, each suite needs its own harness, and most cannot take an image override. It is allowed per image where upstream's harness makes it cheap; it is not a rule.
 

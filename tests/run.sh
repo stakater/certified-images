@@ -1304,6 +1304,40 @@ expect_pass "report-test: a pass and no issue: does nothing" \
 expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
   env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
 
+# test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
+# in-toto test-result predicate, from the logs the tests leave behind.
+TR="$TMP/test-result"
+tr_case() { # <case>: an image dir and an evidence dir with passing logs
+  local dir="$TR/$1"
+  rm -rf "$dir" && mkdir -p "$dir/images/example/functional" "$dir/evidence"
+  cp "$FIX/image-good/image.yaml" "$dir/images/example/image.yaml"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$dir/images/example/functional/test.sh"
+  printf 'ok   - labels follow ADR-009\nok   - runs as non-root (USER 1001)\n\ntest-image: x passed\n' >"$dir/evidence/test-image.txt"
+  printf 'ok   - pod is Ready (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)\n--- functional test: images/example/functional/test.sh\nok   - control: nothing before\nok   - it does its job\nok   - functional test passed\nok   - asked to stop, it stopped within 15s (2s)\nsmoke-test: example works and does its job\n' >"$dir/evidence/smoke.txt"
+  echo "$dir"
+}
+tr_run() { scripts/test-result.sh "$1/images/example" "$1/evidence" https://example.test/run/1; }
+trq() { jq -e "$2" "$1/evidence/test-result.json" >/dev/null; }
+d=$(tr_case good)
+expect_pass "test-result: writes the predicate" tr_run "$d"
+expect_pass "test-result: the result is PASSED" trq "$d" '.result == "PASSED"'
+expect_pass "test-result: every passed check is named, from both logs" \
+  trq "$d" '(.passedTests | index("test-image: runs as non-root (USER 1001)")) and (.passedTests | index("smoke: it does its job"))'
+expect_pass "test-result: nothing failed and nothing is invented" trq "$d" '(.failedTests == []) and (.passedTests | length == 7)'
+expect_pass "test-result: it says where the run can be read" trq "$d" '.url == "https://example.test/run/1"'
+expect_pass "test-result: it names what the tests were, with checksums" \
+  trq "$d" '[.configuration[] | select(.name == "images/example/functional/test.sh") | .digest.sha256 | test("^[a-f0-9]{64}$")] == [true]'
+d=$(tr_case waived) && rm -rf "$d/images/example/functional" && awk '{ print } /^  command: \["--help"\]/ { print "  functionalWaiver:"; print "    reason: needs two peers"; print "    until: 2026-12-20" }' "$d/images/example/image.yaml" >"$d/x" && mv "$d/x" "$d/images/example/image.yaml"
+expect_pass "test-result: an image under a waiver still gets a predicate" tr_run "$d"
+expect_pass "test-result: and the result says WARNED, naming the waiver" \
+  trq "$d" '(.result == "WARNED") and (.warnedTests | length == 1) and (.warnedTests[0] | test("needs two peers"))'
+d=$(tr_case failing) && printf 'FAIL - it does not do its job\n' >>"$d/evidence/smoke.txt"
+expect_fail "test-result: a log with a failure in it gives no predicate" "failed" tr_run "$d"
+d=$(tr_case nolog) && rm "$d/evidence/smoke.txt"
+expect_fail "test-result: a missing log gives no predicate" "smoke.txt" tr_run "$d"
+d=$(tr_case empty) && : >"$d/evidence/test-image.txt"
+expect_fail "test-result: a log with no passed check gives no predicate" "no passed" tr_run "$d"
+
 # bump-base.sh: the UBI base digest, against a stub engine that reports NEW
 OLD_D=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 NEW_D=sha256:9999999999999999999999999999999999999999999999999999999999999999

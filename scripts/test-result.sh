@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Write down what was tested, in a form that can be signed and attached to the
+# image (ADR-010 layer 8):
+#   scripts/test-result.sh images/<name> <evidence-dir> [<url of the run>]
+#
+# Reads the logs the tests left in <evidence-dir> (test-image.txt from
+# scripts/test-image.sh, smoke.txt from the smoke and functional tests) and
+# writes <evidence-dir>/test-result.json: the body of an in-toto test-result
+# attestation, predicate type https://in-toto.io/attestation/test-result/v0.1
+# (docs/references.md section 10):
+#   result          PASSED, or WARNED when the image has no functional test
+#                   yet and carries a waiver
+#   configuration   the files that define the tests, with their checksums
+#   url             where the run can be read
+#   passedTests     every check that passed, by name, as the logs have them
+#   warnedTests     the waiver, with its reason and date
+#   failedTests     always empty: a failure stops the pipeline before this
+#
+# It invents nothing: a check is listed only if its "ok   - " line is in a
+# log. It refuses to write a predicate if a log is missing, holds a failure,
+# or holds no passed check.
+set -euo pipefail
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/lib.sh"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+DIR=${1:?usage: test-result.sh images/<name> <evidence-dir> [<url>]}
+EVIDENCE=${2:?usage: test-result.sh images/<name> <evidence-dir> [<url>]}
+URL=${3:-}
+DIR=${DIR%/}
+
+die() {
+  echo "test-result: $*" >&2
+  exit 1
+}
+
+sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+passed=$(mktemp)
+config=$(mktemp)
+trap 'rm -f "$passed" "$config"' EXIT
+
+# Each log: no failure in it, at least one passed check.
+for log in test-image smoke; do
+  file="$EVIDENCE/$log.txt"
+  [ -f "$file" ] || die "$file is missing: the $log tests left no log, so there is nothing to attest"
+  if grep -q '^FAIL - ' "$file"; then
+    die "$file holds a failed check; a failed image gets no test result"
+  fi
+  grep -q '^ok   - ' "$file" || die "$file holds no passed check"
+  # "ok   - <name>" -> "<log>: <name>"; the functional test's own summary line
+  # is the smoke test's, not a check of the image.
+  sed -n 's/^ok   - //p' "$file" | sed "s/^/$log: /" >>"$passed"
+done
+
+# What defined the tests: the image's manifest and its own test scripts, and
+# the factory's scripts that ran them. Paths are relative to the repository.
+rel() { # <path>: as the repository names it
+  case "$1" in "$DIR"/*) printf 'images/%s/%s' "$(basename "$DIR")" "${1#"$DIR"/}" ;; *) printf '%s' "${1#"$ROOT"/}" ;; esac
+}
+add() { # <file>
+  [ -f "$1" ] || return 0
+  jq -cn --arg name "$(rel "$1")" --arg sum "$(sha256 "$1")" '{ name: $name, digest: { sha256: $sum } }' >>"$config"
+}
+add "$DIR/image.yaml"
+for f in "$DIR"/functional/test.sh "$DIR"/smoke/*; do add "$f"; done
+for f in test-image.sh check-labels.sh check-hygiene.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh; do
+  add "$ROOT/scripts/$f"
+done
+
+# An image without a functional test yet says so; the result is then WARNED.
+JSON=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml") || die "could not read $DIR/image.yaml"
+waiver=$(printf '%s' "$JSON" | jq -r '
+  .test.functionalWaiver // empty
+  | "no functional test yet, waived until \(.until): \(.reason)"')
+
+jq -n --arg url "$URL" --arg waiver "$waiver" \
+  --slurpfile configuration "$config" --rawfile passed "$passed" '
+  { result: (if $waiver == "" then "PASSED" else "WARNED" end),
+    configuration: $configuration,
+    passedTests: ($passed | split("\n") | map(select(. != ""))),
+    warnedTests: (if $waiver == "" then [] else [$waiver] end),
+    failedTests: [] }
+  + (if $url == "" then {} else { url: $url } end)' >"$EVIDENCE/test-result.json"
+
+echo "test-result: $(jq -r '"\(.result), \(.passedTests | length) check(s) passed, \(.warnedTests | length) warning(s)"' "$EVIDENCE/test-result.json") -> $EVIDENCE/test-result.json"
