@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Helpers shared by functional tests (images/<name>/functional/test.sh).
+# Source it:  . "$(dirname "$0")/../../../scripts/functional-lib.sh"
+# Uses only kubectl and jq, like the tests themselves.
+
+# restart_pod <namespace> <pod> <timeout seconds> [extra arguments for kubectl delete]
+# Remove a pod and make it again from its own definition, then wait until it
+# is Ready. With "--grace-period=0 --force" the process is killed with no
+# chance to write anything out. For a test of what survives a restart; the
+# pod's data must be on a volume that outlives it.
+restart_pod() {
+  local ns=$1 pod=$2 timeout=$3 extra=${4:-} spec
+  spec=$(kubectl -n "$ns" get pod "$pod" -o json | jq '{
+    apiVersion, kind,
+    metadata: { name: .metadata.name, labels: .metadata.labels },
+    spec: (.spec | del(.nodeName, .serviceAccount, .serviceAccountName, .tolerations, .priority, .preemptionPolicy,
+      .schedulerName, .dnsPolicy, .enableServiceLinks, .terminationGracePeriodSeconds)) }') || return 1
+  # shellcheck disable=SC2086 # the extra arguments are several words on purpose
+  kubectl -n "$ns" delete pod "$pod" --wait=true --timeout=90s $extra >/dev/null 2>&1 || return 1
+  # A forced delete returns before the old process is gone; give it a moment
+  # to let go of its data.
+  sleep 5
+  printf '%s' "$spec" | kubectl -n "$ns" apply -f - >/dev/null || return 1
+  kubectl -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout="${timeout}s" >/dev/null 2>&1
+}
+
+# client_pod <namespace> <name> <UID or empty>
+# Start a small pod (UBI minimal, which has curl) to make requests from inside
+# the cluster that kubectl's own proxy cannot make: a form post, a header.
+# Runs under restricted pod security. Needs UBI_MINIMAL_IMAGE (tools.env).
+client_pod() {
+  local ns=$1 name=$2 uid=${3:-}
+  jq -n --arg name "$name" --arg image "${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}" --arg uid "$uid" '{
+    apiVersion: "v1", kind: "Pod", metadata: { name: $name },
+    spec: {
+      restartPolicy: "Never", automountServiceAccountToken: false,
+      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)),
+      containers: [ {
+        name: "client", image: $image, command: [ "sleep", "3600" ],
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+      } ]
+    } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
+  kubectl -n "$ns" wait --for=condition=Ready "pod/$name" --timeout=120s >/dev/null 2>&1
+}

@@ -61,6 +61,10 @@ smoke:
   port: 5558
   path: /healthz/ready
   args: ["dex", "serve", "/etc/dex/config.yaml"]
+  env:
+    # Dex expands $NAME in its configuration from the environment. The test
+    # user's password hash is full of "$", so that is switched off here.
+    DEX_EXPAND_ENV: "false"
   files:
     /etc/dex/config.yaml: |
       issuer: http://127.0.0.1:5556/dex
@@ -71,6 +75,21 @@ smoke:
       telemetry:
         http: 0.0.0.0:5558
       enablePasswordDB: true
+      # For the functional test: one user and one client, so that Dex can be
+      # asked to log the user in and issue a token. The hash is of the word
+      # "password", from Dex's own example configuration; it protects nothing.
+      oauth2:
+        passwordConnector: local
+      staticClients:
+        - id: functional-client
+          name: Functional test
+          secret: functional-client-secret
+          redirectURIs: ["http://127.0.0.1/callback"]
+      staticPasswords:
+        - email: user@smoke.invalid
+          hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+          username: user
+          userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
 
 redhat:
   # Partner Connect container component (fill after creating the component,

@@ -5,7 +5,7 @@
 # SQLite database, keys, the embedded identity provider's state), so it cannot
 # use the generic smoke pod. This runs it as one pod named "management" under
 # restricted pod security: non-root, a read-only root filesystem, no
-# capabilities, the configuration from a Secret and an emptyDir for the data.
+# capabilities, the configuration from a Secret and a volume for the data.
 #
 # The configuration is the smallest one the server starts with: SQLite, the
 # embedded identity provider, and addresses of a signal and a relay server
@@ -38,6 +38,20 @@ jq -n --arg key "$key" '{
 # The image starts only once the pod has no route to the internet
 # (scripts/smoke-test.sh hands over the init container that waits for that).
 init=${TEST_NO_INTERNET_INIT:-}
+# The data directory is a volume that outlives the pod, so the functional test
+# can stop the server, start it again and ask for what it stored before.
+kubectl -n "$NS" apply -f - >/dev/null <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: management-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+YAML
+
 jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
   apiVersion: "v1", kind: "Pod",
   metadata: { name: "management", labels: { "app.kubernetes.io/name": "netbird-management", "stakater.com/no-internet": "true" } },
@@ -59,7 +73,7 @@ jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ];
                       { name: "data", mountPath: "/var/lib/netbird" } ]
     } ],
     volumes: [ { name: "config", secret: { secretName: "management-config" } },
-               { name: "data", emptyDir: {} } ]
+               { name: "data", persistentVolumeClaim: { claimName: "management-data" } } ]
   }
 }' | kubectl -n "$NS" apply -f - >/dev/null
 echo "ok   - pod admitted under restricted pod security"
