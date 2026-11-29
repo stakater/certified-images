@@ -1,0 +1,78 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005):
+# Crossplane reads /package.yaml from the image and runs the image as the pod.
+#
+# Licence, looked at 2026-11-29. The provider itself is Apache-2.0 (Upbound).
+# It is generated from HashiCorp's Terraform provider for Vault
+# (hashicorp/terraform-provider-vault, MPL-2.0), which is compiled in as a Go
+# module, with HashiCorp's Terraform plugin libraries (MPL-2.0). No Terraform
+# program is in the image. MPL-2.0 is file-level copyleft
+# (docs/licences-tldr.md): we change none of those files, and their source is
+# public at the versions go.sum pins. The owner approved building it on
+# 2026-11-29. ⚠️ Dependency licences are not checked by the factory in
+# general (docs/licences.md).
+# ⚠️ "Vault" is HashiCorp's trademark and Vault itself is BUSL; this image
+# contains neither Vault nor its code, only a client of its API. SCO uses it
+# against OpenBao.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-11-29:
+#   (a) no Red Hat image of it: ⚠️ not checked in Red Hat's catalog yet;
+#   (b) Apache-2.0;
+#   (c) maintained: v4.1.1 released 2026-11-25;
+#   (d) SCO deploys it (stated by the owner, 2026-11-29).
+kind: xpkg
+name: provider-vault
+displayName: Stakater build of Crossplane provider-vault
+summary: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
+description: >-
+  provider-vault is a Crossplane provider that manages the configuration of a Vault or OpenBao server (secret engines, auth methods, policies, roles) as Kubernetes resources. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, vault, openbao, secrets, provider-vault]
+
+upstream:
+  repo: https://github.com/upbound/provider-vault
+  # renovate: datasource=github-tags depName=upbound/provider-vault
+  version: v4.1.1
+  commit: 0f3c7d139f7dbb152d265f316009e3e275a3302a   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+# What kind of Crossplane package this is (scripts/check-package.sh,
+# scripts/xpkg-smoke.sh).
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of upstream's.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both.
+# The same: the binary's path, the entrypoint, the CRDs and their API groups,
+# and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security.
+# ⚠️ No functional test yet: it needs a Vault or OpenBao server to manage.
+# Our own OpenBao image is the obvious one to test against.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002). ⚠️ Whether Red Hat accepts a Crossplane
+  # package as an operand is not known (ADR-005 question 2).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-11-29: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
