@@ -112,6 +112,11 @@ with the image overridden, then run the chart's own `helm test` (the
 **Step 6 — published digests are tested again**, daily, next to the re-scan,
 without rebuilding (Konflux's periodic integration tests, Hummingbird's
 `IMAGE_URL=`): the smoke and functional tests take a registry reference.
+Built 2026-11-29: `scripts/retest-image.sh` pulls the newest published
+release and runs `scripts/smoke-kind.sh` on it; `.github/workflows/retest.yaml`
+runs it daily for every image; `scripts/report-test.sh` opens, updates or
+closes one issue per image. ⚠️ `test-image.sh` (labels, hygiene) is not part
+of the re-test: it compares labels with the checkout that built the image.
 
 **Step 7 — the result travels with the image**: an in-toto `test-result`
 attestation (`https://in-toto.io/attestation/test-result/v0.1`) listing the

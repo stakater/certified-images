@@ -18,7 +18,7 @@ An image is proven by layers, cheapest first. Each layer names who it is copied 
 4. **Tests applied to every image** ("global tests"), written once: for example that it keeps working after a restart with its data, and that nothing is written outside its declared writable paths. *Docker `globalTests`, Hummingbird `ci/default-tests`, dockle.* Partly built: `scripts/check-hygiene.sh`. One of them is ours, because no reference does it and an air-gapped product needs it most: **the image must start and serve with no route to the internet.**
 5. **Upstream's chart, installed with our image**, where upstream ships one. *Chainguard, Bitnami (historical).* Done for Crossplane only.
 6. **Images that only work together are tested together** (stacks). Have it for etcd. *OpenShift's payload tests.*
-7. **A test takes any image reference**, so the published digests are tested again on a schedule, next to the daily re-scan. *Hummingbird `IMAGE_URL=`.* Not built yet: today a test runs on the image just built.
+7. **A test takes any image reference**, so the published digests are tested again on a schedule, next to the daily re-scan. *Hummingbird `IMAGE_URL=`, Konflux's periodic integration tests.* Built: `.github/workflows/retest.yaml` does it daily and keeps one issue per image that fails.
 8. **The result is published with the image**, as a signed attestation, and shown on the catalogue site. *Docker Hardened Images.* Not built yet.
 
 Not doing, and why: **running upstream's own end-to-end suite per image** as a standing gate. No reference does it, each suite needs its own harness, and most cannot take an image override. It is allowed per image where upstream's harness makes it cheap; it is not a rule.

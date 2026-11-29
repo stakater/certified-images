@@ -1,0 +1,110 @@
+# Test what is already published, again, every day (ADR-010 layer 7, story T.1).
+#
+# A pull request tests the image it has just built. Nothing tested the images
+# customers can actually pull after that. This runs the smoke test and the
+# functional test on the newest published release of every image, without
+# rebuilding anything, and keeps one issue per image that fails
+# (scripts/report-test.sh). A published image can stop passing without
+# changing: a helper image moved, the cluster version moved, a test got
+# stricter. Copied from Konflux's periodic integration tests and Hummingbird's
+# IMAGE_URL= mode (docs/references.md section 10).
+#
+# It changes nothing: no build, no push, no tag. It only reads the registry and
+# writes issues.
+name: retest
+
+on:
+  schedule:
+    - cron: "47 5 * * *" # 05:47 UTC every day, after the re-scan
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image name to test (leave empty for all)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: retest
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      dirs: ${{ steps.list.outputs.dirs }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: List images
+        id: list
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          if [ -n "$IMAGE" ]; then
+            if ! [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "images/$IMAGE/image.yaml" ]; then
+              echo "::error::No such image: $IMAGE"
+              exit 1
+            fi
+            dirs=$(jq -cn --arg d "images/$IMAGE" '[$d]')
+          else
+            dirs=$(find images -mindepth 2 -maxdepth 2 -name image.yaml -exec dirname {} \; | sort |
+              grep -E '^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$' | jq -R . | jq -cs .)
+          fi
+          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: list
+    if: ${{ needs.list.outputs.dirs != '[]' }}
+    name: ${{ matrix.dir }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.list.outputs.dirs) }}
+    permissions:
+      contents: read
+      issues: write # one issue per image that fails
+      packages: read # test a private image
+    env:
+      IMAGE_DIR: ${{ matrix.dir }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Test the newest published release
+        id: test
+        run: scripts/retest-image.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Report (one issue per image that fails)
+        if: ${{ steps.test.outputs.published == 'true' }}
+        env:
+          TAG: ${{ steps.test.outputs.tag }}
+          RESULT: ${{ steps.test.outputs.result }}
+        run: scripts/report-test.sh "$(basename "$IMAGE_DIR")" "$TAG" "$RESULT" "$RUNNER_TEMP/retest/test.log"
+
+      - name: Fail the job if the published image failed
+        if: ${{ steps.test.outputs.published == 'true' && steps.test.outputs.result != 'passed' }}
+        env:
+          TAG: ${{ steps.test.outputs.tag }}
+        run: |
+          echo "::error title=Published image fails its tests::$IMAGE_DIR $TAG. See its issue."
+          exit 1
