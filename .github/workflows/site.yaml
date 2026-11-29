@@ -6,8 +6,8 @@
 # static pages render the result. It lists only images declared public.
 #
 # Pull requests build it and keep the result as an artifact; nothing is
-# deployed. On main it is rebuilt when an image, a stack or the site changes,
-# after every publish run, every day after the re-scan, and by hand.
+# deployed. On main it is rebuilt when a stack or the site changes, after
+# every publish run (so after every image change), every day after the re-scan, and by hand.
 name: site
 
 on:
@@ -16,10 +16,13 @@ on:
       - site/**
       - scripts/site-data.sh
       - .github/workflows/site.yaml
+  # Not on a push that changes images/: such a push also starts publish, and
+  # the site would be generated before the new release exists (it failed that
+  # way on 2026-11-29 for every newly added image, leaving main red). The
+  # publish run triggers it below when it completes.
   push:
     branches: [main]
     paths:
-      - images/**
       - stacks/**
       - site/**
       - scripts/site-data.sh
