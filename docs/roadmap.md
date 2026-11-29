@@ -267,6 +267,19 @@ mirror, so that showback works without internet access.*
 
 ## Backlog (one line each, all 📝 Draft)
 
+- **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
+  - More than one scenario per image, compared with Hummingbird's lists (`docs/references.md` §10). Started with Prometheus (data survives a restart and a kill). Next, in this order: Dex (its SQLite storage survives a restart), NetBird management (the same), the etcd pair (a restart; snapshot and restore), OpenBao (not in development mode: initialise, unseal, restart), kube-state-metrics (a bad kubeconfig fails loudly), a configuration reload and TLS for Prometheus.
+  - A bad configuration gives a non-zero exit and a message, for every image that takes one.
+  - Shutdown and the no-internet check for what they do not cover yet: packages (shutdown), Crossplane core (no internet: its test package must be served from inside the cluster).
+  - The version check for the seven images that compile a version in but have no flag for it: read it from the start-up log, or from what a provider reports to Crossplane.
+  - Upstream's chart installed with our image, then `helm test` (the `ct install` pattern): Prometheus, Dex, OpenBao, OpenCost, kube-state-metrics, NetBird have charts.
+  - The NetBird stack test (management, signal, relay and two peers), which ends the two waivers that run out on 2026-12-29.
+  - "Tested" on the catalogue site, read from the signed test-result attestation; and the re-test's last result per image.
+  - ⚠️ The signed test-result attestation has not been produced by a real publish yet (the change that added it touched no image). The first publish after 2026-11-29 is its first run; verify it with `cosign verify-attestation` then.
+  - The Crossplane package tests still pull the registry image from Docker Hub inside the test cluster; move it to a registry without pull limits if it flakes.
+  - A retry in `scripts/preflight-dry-run.sh`: its "based on UBI" check asks Red Hat's catalogue API, which failed five jobs once (2026-11-29) and passed on re-run.
+  - Scan Hermeto's dependency SBOM in the CVE gate, so the Rust crates inside function-kcl's engine are seen.
+- **Crossplane Configurations (compositions) as packages on UBI** (asked by the owner 2026-11-29). A Configuration is a package like a provider, read by Crossplane and never run, so it can be built on UBI the same way (`/package.yaml` in the image root) and should pass preflight, which looks at structure only. ⚠️ Not tried. Needs `package.type: configuration` in `check-package.sh` and the package smoke test (it holds XRDs and Compositions, and has no pod to check). Use `ubi-micro` to keep the unused operating system small. Open: SCO's compositions are Stakater's own code, so where they are built (here or in SCO's repository, ADR-006) is to be decided; and whether Red Hat wants a never-run image as an operand goes with ADR-005 question 2.
 - The first outer audit (method.md), once the daily re-scan has run for a while.
 - Automatic merge of dependency-only fixes whose tests pass (needs an ADR-002 revision).
 - Go standard-library findings: bump the toolchain automatically.
