@@ -275,7 +275,7 @@ mirror, so that showback works without internet access.*
   - Upstream's chart installed with our image, then `helm test` (the `ct install` pattern): Prometheus, Dex, OpenBao, OpenCost, kube-state-metrics, NetBird have charts.
   - The NetBird stack test (management, signal, relay and two peers), which ends the two waivers that run out on 2026-12-29.
   - "Tested" on the catalogue site, read from the signed test-result attestation; and the re-test's last result per image.
-  - ⚠️ The signed test-result attestation has not been produced by a real publish yet (the change that added it touched no image). The first publish after 2026-11-29 is its first run; verify it with `cosign verify-attestation` then.
+  - The signed test-result attestation was first produced by a real publish on 2026-11-29 (`dex:v2.46.1-3`) and verified with `cosign verify-attestation`: `PASSED`, 24 checks named, bound to the image's digest. Every image gets one at its next publish; until then only Dex has it.
   - The Crossplane package tests still pull the registry image from Docker Hub inside the test cluster; move it to a registry without pull limits if it flakes.
   - A retry in `scripts/preflight-dry-run.sh`: its "based on UBI" check asks Red Hat's catalogue API, which failed five jobs once (2026-11-29) and passed on re-run.
   - Scan Hermeto's dependency SBOM in the CVE gate, so the Rust crates inside function-kcl's engine are seen.
