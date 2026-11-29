@@ -1,0 +1,58 @@
+# Licences in one page
+
+Every image here is someone else's software. Its licence says what we are
+allowed to do with it. This page is the short version;
+[licences.md](licences.md) has the detail.
+
+Not legal advice. When in doubt, ask before you build.
+
+## The three groups
+
+| | Licences | In plain words |
+|---|---|---|
+| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
+| ⚠️ **Ask first** | MPL-2.0, PostgreSQL, LGPL, GPL, AGPL | Allowed, but you owe something back. A person at Stakater must say yes |
+| ⛔ **Never** | BUSL, SSPL, Elastic License, "source-available", no licence file | Not allowed for what we do. Do not build it |
+
+## What you owe, licence by licence
+
+| Licence | You can | You must | You must not |
+|---|---|---|---|
+| **Apache-2.0, MIT, BSD, ISC** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
+| **PostgreSQL** | Same as above | Same as above | Same as above |
+| **MPL-2.0** | Change it, ship it, sell it | Share the files **you changed** | Hide your changes to their files |
+| **GPL** | Change it, ship it, sell it | Share the **whole** source of what you ship | Build it into closed software and ship that |
+| **AGPL** | Everything GPL allows | Everything GPL requires. Plus: if you **change it and run it as a service**, let the users of that service get your version's source | Run a changed version as a service and keep the changes secret |
+| **BUSL, SSPL, Elastic** | Read the code | — | Use it the way we would: ship it, or run it as a service |
+
+## Three rules that cover most cases
+
+1. **Keep the paperwork.** Every image carries the licence file and the credits.
+   The pipeline does this for you.
+2. **Our changes are public.** We only change dependency versions, and those
+   changes live in this repository. That is what MPL, GPL and AGPL ask for.
+3. **Run it next to your product, not inside it.** A component in its own
+   container, talking over an API, keeps its licence to itself. Copying its code
+   into your own product does not.
+
+## Things that catch people out
+
+- **The name is not included.** No licence lets us use a project's name or logo
+  as our own. We say "Stakater build of X".
+- **One repository can have two licences.** NetBird's client is BSD; its servers
+  are AGPL. Check the part you are building.
+- **Licences change.** Vault was MPL and is now BUSL. Check again on every new
+  version.
+- **AGPL and customers.** Some companies do not allow AGPL software on their own
+  systems. If a product installs an AGPL component at the customer's, make it
+  optional.
+
+## Who said yes to what
+
+| Software | Licence | Decision |
+|---|---|---|
+| The ten images built here | Apache-2.0 | ✅ Fine |
+| PostgreSQL (from Red Hat) | PostgreSQL | ✅ Used from Red Hat |
+| OpenBao | MPL-2.0 | ⚠️ Approved by the owner, 2026-11-28 |
+| NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
+| NetBird client | BSD-3-Clause | ✅ Fine |
