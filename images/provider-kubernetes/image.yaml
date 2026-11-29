@@ -1,0 +1,67 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, and the first Crossplane package built here (story
+# X.1, ADR-005). Crossplane does not run an image we hand it: it pulls a
+# package, reads /package.yaml from it, installs the CRDs, and runs the
+# package image as the provider's pod. This image is that package.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-11-29:
+#   (a) no Red Hat image of it: ⚠️ not checked in Red Hat's catalog yet;
+#   (b) Apache-2.0;
+#   (c) maintained: v1.4.1 released 2026-10-08, last push 2026-11-29;
+#   (d) SCO deploys it (stated by the owner, 2026-11-29).
+kind: xpkg
+name: provider-kubernetes
+displayName: Stakater build of Crossplane provider-kubernetes
+summary: "Crossplane provider-kubernetes rebuilt from source on Red Hat UBI"
+description: >-
+  provider-kubernetes is a Crossplane provider that creates and manages arbitrary Kubernetes objects, on the cluster Crossplane runs in or on another one. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, kubernetes, provider-kubernetes]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/provider-kubernetes
+  # renovate: datasource=github-tags depName=crossplane-contrib/provider-kubernetes
+  version: v1.4.1
+  commit: 9a27a441d3f87c1fc183876c8b40ebfd3a2f027c   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+# What kind of Crossplane package this is. The smoke test creates a Provider
+# or a Function accordingly, and scripts/check-package.sh checks package.yaml
+# against it.
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of 65532.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both.
+#   - upstream's examples/ are not in the package (Crossplane does not use them).
+# The same: the binary's path and name, the entrypoint, the CRDs and their API
+# groups, and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security. functional/test.sh then has
+# the provider create a ConfigMap and delete it again.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002). ⚠️ Whether Red Hat accepts a Crossplane
+  # package as an operand is not known (ADR-005 question 2).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/provider-kubernetes, private by default. To
+# make it public, add 'staging: {visibility: public}' on the owner's decision
+# (ADR-002).
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)

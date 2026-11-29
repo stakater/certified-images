@@ -169,6 +169,55 @@ expect_fail "check-image: a deviation that names no vulnerability fails rule 12"
 
 expect_fail "check-image: missing directory fails" "" scripts/check-image.sh "$TMP/does-not-exist"
 
+# rule 19 (story X.1, ADR-005): a Crossplane package is kind xpkg, says whether
+# it is a provider or a function, and carries /package.yaml. It needs no
+# smoke.port: scripts/xpkg-smoke.sh installs it into a real Crossplane.
+xpkg() { # <case-name>: the good fixture turned into a good xpkg
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^kind: container/kind: xpkg/')
+  sed -i.bak -e '/^smoke:/,/^redhat:/{/^redhat:/!d;}' "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
+  printf 'COPY --from=build /out/package.yaml /package.yaml\n' >>"$dir/Containerfile"
+  echo "$dir"
+}
+dir=$(xpkg xpkg-good)
+expect_pass "check-image: an xpkg with package.type and /package.yaml passes, without smoke.port" scripts/check-image.sh "$dir"
+dir=$(xpkg xpkg-no-type) && sed -i.bak -e '/^package:/,$d' "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+expect_fail "check-image: an xpkg without package.type fails rule 19" "rule 19:.*package.type" scripts/check-image.sh "$dir"
+dir=$(xpkg xpkg-bad-type) && sed -i.bak -e 's/^  type: provider/  type: configuration/' "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+expect_fail "check-image: an xpkg of an unknown type fails rule 19" "rule 19:.*package.type" scripts/check-image.sh "$dir"
+dir=$(xpkg xpkg-no-file) && sed -i.bak -e '/package.yaml/d' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: an xpkg whose Containerfile writes no /package.yaml fails rule 19" "rule 19:.*/package.yaml" scripts/check-image.sh "$dir"
+dir=$(mutate container-with-package image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
+expect_fail "check-image: a container with a package block fails rule 19" "rule 19:.*kind: xpkg" scripts/check-image.sh "$dir"
+
+# check-package.sh: what Crossplane's own specification asks of package.yaml
+# (story X.1). A package Crossplane would refuse must not get as far as a push.
+PKG="$TMP/pkg" && mkdir -p "$PKG"
+pkg_meta() { printf 'apiVersion: meta.pkg.crossplane.io/%s\nkind: %s\nmetadata:\n  name: example\n' "$1" "$2"; }
+pkg_crd() { printf -- '---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: %s\n' "$1"; }
+{ pkg_meta v1 Provider && pkg_crd things.example.org; } >"$PKG/provider.yaml"
+{ pkg_meta v1beta1 Function && pkg_crd inputs.fn.example.org; } >"$PKG/function.yaml"
+pkg_meta v1 Function >"$PKG/function-no-input.yaml"
+pkg_crd things.example.org >"$PKG/no-meta.yaml"
+{ pkg_meta v1 Provider && printf -- '---\n' && pkg_meta v1 Provider && pkg_crd things.example.org; } >"$PKG/two-meta.yaml"
+pkg_meta v1 Provider >"$PKG/provider-no-crd.yaml"
+{ pkg_meta v1 Provider && pkg_crd things.example.org && printf -- '---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: stray\n'; } >"$PKG/stray.yaml"
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: xpkg.upbound.io/upbound/provider-family-aws\n      version: ">=v1.0.0"\n' && pkg_crd things.example.org; } >"$PKG/upstream-dep.yaml"
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: ghcr.io/stakater/ubi/provider-family-aws\n      version: ">=v1.0.0"\n' && pkg_crd things.example.org; } >"$PKG/our-dep.yaml"
+expect_pass "check-package: a provider with a CRD passes" scripts/check-package.sh "$PKG/provider.yaml" provider
+expect_pass "check-package: a function with an input type passes" scripts/check-package.sh "$PKG/function.yaml" function
+expect_pass "check-package: a function with no input type passes" scripts/check-package.sh "$PKG/function-no-input.yaml" function
+expect_pass "check-package: a dependency on one of our packages passes" scripts/check-package.sh "$PKG/our-dep.yaml" provider
+expect_fail "check-package: no meta object fails" "exactly one" scripts/check-package.sh "$PKG/no-meta.yaml" provider
+expect_fail "check-package: two meta objects fail" "exactly one" scripts/check-package.sh "$PKG/two-meta.yaml" provider
+expect_fail "check-package: a provider checked as a function fails" "Function" scripts/check-package.sh "$PKG/provider.yaml" function
+expect_fail "check-package: a provider with no CRD fails" "CustomResourceDefinition" scripts/check-package.sh "$PKG/provider-no-crd.yaml" provider
+expect_fail "check-package: an object that is not a CRD fails" "ConfigMap" scripts/check-package.sh "$PKG/stray.yaml" provider
+expect_fail "check-package: a dependency on an upstream package fails" "xpkg.upbound.io" scripts/check-package.sh "$PKG/upstream-dep.yaml" provider
+expect_fail "check-package: a missing file fails" "" scripts/check-package.sh "$PKG/does-not-exist.yaml" provider
+expect_fail "check-package: an unknown type fails" "provider or function" scripts/check-package.sh "$PKG/provider.yaml" configuration
+
 # ----------------------------------------------------------- new-image.sh
 # Runs in a copy of the repo with a stub git, so it never touches the network.
 SANDBOX="$TMP/sandbox"

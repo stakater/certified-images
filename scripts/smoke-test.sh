@@ -15,6 +15,8 @@
 #
 # Passes only if the pod is admitted, becomes Ready, answers
 # http://<pod>:<smoke.port><smoke.path> with success, and has not restarted.
+# A Crossplane package (kind: xpkg) is installed into a real Crossplane by
+# scripts/xpkg-smoke.sh.
 # An image that cannot run as one bare pod ships images/<name>/smoke/deploy.sh
 # and deploys itself into TEST_NAMESPACE with TEST_IMAGE (optionally
 # smoke/cleanup.sh removes what it created outside the namespace).
@@ -58,8 +60,17 @@ JSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$DIR/image.yaml") || {
 # own chart) ships smoke/deploy.sh and deploys itself. Otherwise the generic
 # pod below is used, and needs a port and a path to ask.
 DEPLOY="$DIR/smoke/deploy.sh"
+CLEANUP="$DIR/smoke/cleanup.sh"
 custom=false
 [ -e "$DEPLOY" ] && custom=true
+# A Crossplane package (kind xpkg, story X.1) is not run as a bare pod either:
+# Crossplane installs it. scripts/xpkg-smoke.sh does that for every package.
+KIND=$(printf '%s' "$JSON" | jq -r '.kind // ""')
+if [ "$custom" = false ] && [ "$KIND" = xpkg ]; then
+  DEPLOY="$(dirname "$0")/xpkg-smoke.sh"
+  CLEANUP="$(dirname "$0")/xpkg-smoke-cleanup.sh"
+  custom=true
+fi
 PORT=$(printf '%s' "$JSON" | jq -r '.smoke.port // ""')
 PATH_=$(printf '%s' "$JSON" | jq -r '.smoke.path // ""')
 if [ "$custom" = false ]; then
@@ -142,12 +153,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SOURCE=${SMOKE_SOURCE:-$ROOT/.ctx/$NAME/src}
 test_env() { # runs a script of the image with what it may know
   TEST_NAMESPACE="$NS" TEST_IMAGE="$REF" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
-    TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" "$@"
+    TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" \
+    TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
+    TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" "$@"
 }
 cleanup() {
   # What the image's own deploy script created outside the namespace.
-  if [ -x "$DIR/smoke/cleanup.sh" ]; then
-    test_env "$DIR/smoke/cleanup.sh" >/dev/null 2>&1 || true
+  if [ -x "$CLEANUP" ]; then
+    test_env "$CLEANUP" >/dev/null 2>&1 || true
   fi
   # Extras may hold cluster-scoped objects, which do not go with the namespace.
   if [ -n "$(ls -A "$EXTRAS" 2>/dev/null)" ]; then

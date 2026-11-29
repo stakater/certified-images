@@ -155,8 +155,12 @@ esac
 # rule 14: a smoke test, so the image is run as a pod and asked to serve
 # (scripts/smoke-test.sh). Starting with --help proves very little.
 # An image with smoke/deploy.sh deploys itself and needs no port or path.
+# A Crossplane package (kind xpkg) is installed into a real Crossplane by
+# scripts/xpkg-smoke.sh and needs neither.
 if [ -e "$DIR/smoke/deploy.sh" ]; then
   [ -x "$DIR/smoke/deploy.sh" ] || err 14 "smoke/deploy.sh is not executable"
+elif [ "$kind" = xpkg ]; then
+  :
 else
   smoke_port=$(get .smoke.port)
   smoke_path=$(get .smoke.path)
@@ -208,6 +212,22 @@ fi
 # would otherwise be read as "do not drop" and the prefetch would fail later.
 if ! printf '%s' "$JSON" | jq -e '(.build // {}) | (has("dropVendor") | not) or (.dropVendor | type == "boolean")' >/dev/null; then
   err 18 "build.dropVendor must be true or false, got '$(get .build.dropVendor)'"
+fi
+
+# rule 19: a Crossplane package (ADR-005, story X.1). Crossplane reads
+# /package.yaml from the image and runs the image itself, so an xpkg must say
+# which kind of package it is and its Containerfile must put that file at the
+# image root. A container must not claim to be a package.
+package_type=$(get .package.type)
+if [ "$kind" = xpkg ]; then
+  case "$package_type" in
+    provider | function) ;;
+    *) err 19 "package.type must be 'provider' or 'function' for kind: xpkg, got '$package_type'" ;;
+  esac
+  grep -Eq '^COPY[[:space:]].*[[:space:]]/package\.yaml[[:space:]]*$' "$CF" ||
+    err 19 "Containerfile must COPY the package metadata to /package.yaml (Crossplane reads it from the image root)"
+elif printf '%s' "$JSON" | jq -e 'has("package")' >/dev/null; then
+  err 19 "a package block is only for kind: xpkg"
 fi
 
 [ "$errors" -eq 0 ] || exit 1

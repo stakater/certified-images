@@ -6,7 +6,8 @@
 # actually starts: labels match image.yaml, /licenses is populated, the user is
 # not root, the architecture is amd64, and the container exits 0 for
 # image.yaml's test.command, both as its own user and as an arbitrary UID in
-# group 0 (how OpenShift runs it). The container gets no network.
+# group 0 (how OpenShift runs it). The container gets no network. For a
+# Crossplane package (kind xpkg) also that /package.yaml is a valid package.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -81,6 +82,25 @@ cid=$("$ENGINE" create --platform linux/amd64 "$REF")
 licenses=$("$ENGINE" export "$cid" | tar -t 2>/dev/null | grep -E '^licenses/.+[^/]$' || true)
 "$ENGINE" rm -f "$cid" >/dev/null
 present "/licenses holds files" "$licenses"
+
+# A Crossplane package (kind xpkg, story X.1): Crossplane reads /package.yaml
+# from the image, so check it is there and is what the specification asks.
+if [ "$(get .kind)" = xpkg ]; then
+  pkg=$(mktemp)
+  cid=$("$ENGINE" create --platform linux/amd64 "$REF")
+  "$ENGINE" export "$cid" | tar -xO package.yaml >"$pkg" 2>/dev/null || true
+  "$ENGINE" rm -f "$cid" >/dev/null
+  if [ ! -s "$pkg" ]; then
+    failures=$((failures + 1))
+    echo "FAIL - /package.yaml: missing or empty; Crossplane could not install this image as a package"
+  elif "$ROOT/scripts/check-package.sh" "$pkg" "$(get .package.type)"; then
+    :
+  else
+    failures=$((failures + 1))
+    echo "FAIL - /package.yaml does not follow Crossplane's package specification"
+  fi
+  rm -f "$pkg"
+fi
 
 # It starts. No network: a start-up check must not depend on the internet.
 cmd=()

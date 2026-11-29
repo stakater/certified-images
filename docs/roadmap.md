@@ -214,6 +214,19 @@ ours.*
 - **Open:** the daily re-scan, the automatic fix and the site still use trivy
   alone for our images.
 
+**Story X.1 — Crossplane providers and functions as packages** 🔨 *(asked for by the owner 2026-11-29; planning: [x1-crossplane-packages](planning/x1-crossplane-packages.md); decision: ADR-005)*
+*As the SCO team, I want each Crossplane provider and function SCO installs
+rebuilt as a package Crossplane accepts, so that what runs in a customer's
+cluster is our build and not upstream's.*
+- **Done:** `kind: xpkg` images are built by the same pipeline; a real
+  Crossplane installs each one under restricted pod security in its smoke test.
+- **Asked for:** providers `provider-kubernetes`, `provider-helm`,
+  `provider-keycloak`, `provider-vault`; functions `function-kcl`,
+  `function-auto-ready`, `function-environment-configs`. Each is admitted on
+  its own.
+- **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
+  certified operator (ADR-005 question 2).
+
 **Story P.3 — MTO installs OpenCost from a mirror** 📝
 *As a customer with an air-gapped cluster, I want MTO to deploy OpenCost from my
 mirror, so that showback works without internet access.*
@@ -258,6 +271,6 @@ mirror, so that showback works without internet access.*
 - Add `hi/kube-state-metrics`, `hi/prometheus` and `hi/dex` to a comparison on the site, scanned with grype like `hi/postgresql`, so it is visible when Red Hat's builds pass the line and ours could be retired. Not started.
 - OpenBao (`images/openbao`) is added, **without its web UI**. Admission 2026-11-28: no Red Hat image (a partner, secretz, has a certified one); MPL-2.0, approved by the owner; released 2026-11-19. ⚠️ The consuming product was not stated. ⚠️ To add the UI: it is built with pnpm 10, and there is no pnpm 10 that can be pinned by digest and run offline (pnpm's own images start at 11; pnpm 11 refuses the project's settings). Needs a pinned source for pnpm itself.
 - NetBird: the signal and relay servers are added (`images/netbird-signal`, `images/netbird-relay`). AGPL-3.0, approved by the owner on 2026-11-28; for SCO's private networks. ⚠️ Not a working NetBird yet: the **management server** is missing. It is compiled with cgo, which this pipeline has not done. An experiment on 2026-11-28 shows it is feasible: built with cgo in our Go builder image, the binary starts on UBI 9 and needs only the C library. Next: `images/netbird-management`, then a NetBird stack test with a client. ⚠️ Neither server has a functional test. ⚠️ NetBird ships its own UBI images of all three and has its client certified with Red Hat; if it certifies the servers too, re-check whether we still need to build them. ⚠️ Ask NetBird about a commercial or partner licence before SCO installs these at customers.
-- Crossplane, next step: build one small provider as `kind: xpkg` on pull requests only, and run Red Hat's preflight against the resulting xpkg (ADR-005). The spike of 2026-11-27 showed the pod runs the xpkg itself.
+- Crossplane packages are story X.1. `images/provider-kubernetes` is the first (`kind: xpkg`), built without the Crossplane CLI (ADR-005, second spike). Still to add, each admitted on its own: `provider-helm`, `provider-keycloak`, `provider-vault`, `function-kcl`, `function-auto-ready`, `function-environment-configs`. ⚠️ To check before building: provider-keycloak and provider-vault are generated from Terraform providers (which licence, and is a Terraform binary shipped?); function-kcl uses the KCL runtime (is a prebuilt native library shipped?).
 - First SCO Crossplane provider (ADR-005), after its open questions are answered.
 - Assess the pipeline against SLSA v1 Build L3 and record the result (ADR-007).
