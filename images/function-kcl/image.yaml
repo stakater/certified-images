@@ -1,0 +1,121 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane function, built as a Crossplane package (story X.1, ADR-005):
+# Crossplane reads /package.yaml from the image and runs the image as the pod.
+#
+# This image is built from TWO sources (story K.1, ADR-003 decision 10). The
+# function is Go, but the KCL engine it runs is a Rust library that upstream
+# ships prebuilt inside a Go module. The owner decided on 2026-11-29 that we
+# build the engine too, because SCO depends on KCL. See
+# docs/planning/k1-second-source-kcl.md.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-11-29:
+#   (a) no Red Hat image of it: ⚠️ not checked in Red Hat's catalog yet;
+#   (b) Apache-2.0;
+#   (c) maintained: v0.12.3 released 2026-08-29, last push 2026-11-28;
+#   (d) SCO deploys it (stated by the owner, 2026-11-29).
+kind: xpkg
+name: function-kcl
+displayName: Stakater build of Crossplane function-kcl
+summary: "Crossplane function-kcl rebuilt from source on Red Hat UBI"
+description: >-
+  function-kcl is a Crossplane composition function that runs KCL programs to produce the resources of a composition. Its KCL engine is built from source here too, not taken prebuilt from upstream. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the function's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, function, composition, kcl, function-kcl]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/function-kcl
+  # renovate: datasource=github-tags depName=crossplane-contrib/function-kcl
+  version: v0.12.3
+  commit: edc874f1e300c42938d3926121c3411f042a69ef   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+# What kind of Crossplane package this is (scripts/check-package.sh,
+# scripts/xpkg-smoke.sh).
+package:
+  type: function
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: Go modules for the
+  # function, Rust crates for the engine.
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/kcl"}]'
+  # The KCL engine's source (ADR-003 decision 10).
+  extraSources:
+    - path: _sources/kcl
+      repo: https://github.com/kcl-lang/kcl
+      commit: 8867ec75a64beb038964b7db849d7e67dfdc002e
+      # function-kcl v0.12.3 uses kcl-lang.io/lib v0.12.5, which expects KCL
+      # 0.12.5. Looked at 2026-11-29.
+      untagged: >-
+        kcl-lang/kcl has no tag for any 0.12 version (its tags go from v0.11.2
+        to v0.13.0). This commit is "chore: bump workspace version to 0.12.5"
+        of 2026-08-29, the day kcl-lang.io/lib v0.12.5 was released. The build
+        fails unless the source's version is 0.12.5 and the Go module expects
+        v0.12.5. Re-check if upstream tags it.
+
+# Differences from upstream's package, on purpose:
+#   - the KCL engine (libkcl.so) is built here and replaces the prebuilt one
+#     in the Go module before the function is compiled. Upstream's prebuilt
+#     engine is not in the image.
+#   - UBI 9 in place of upstream's base (kcllang/kcl, Debian). ⚠️ That base
+#     also has the kcl command, git and ssh. This image has none of them: a
+#     KCL program given inline works; one that names a module in a git
+#     repository will not.
+#   - package.yaml is a file in the image, not a separately annotated layer.
+# The same: the binary's path, the entrypoint, the KCL_* environment, the
+# input type, and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security. functional/test.sh then runs
+# a composition whose only step is this function, and checks that the engine
+# the function loaded is the one built here.
+smoke:
+  # The function writes the KCL engine to /tmp before loading it; the root
+  # filesystem is read-only, so the pod gets /tmp as an empty volume.
+  writable: ["/tmp"]
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002). ⚠️ Whether Red Hat accepts a Crossplane
+  # package as an operand is not known (ADR-005 question 2).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-11-29: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
+
+# Deviations from upstream (ADR-002 rule 2, ADR-003 decision 10).
+deviations:
+  - patch: patches/0001-add-kcl-cargo-lock.patch
+    kind: lockfile
+    reason: >-
+      kcl-lang/kcl commits no Cargo.lock (it is in its .gitignore), so the
+      versions of its Rust dependencies are recorded nowhere and Hermeto
+      cannot prefetch them. This adds one, made on 2026-11-29 with `cargo
+      generate-lockfile` (Rust 1.91) at the pinned commit: 541 packages.
+      ⚠️ These are the versions current that day, not necessarily the ones
+      upstream compiled into its own libkcl.so. Regenerate only on purpose,
+      and say so here.
+    upstreamPR: none yet   # ask KCL to commit its lockfile; a person does that
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable CRITICAL and HIGH vulnerabilities in six Go modules of the
+      function, reported by trivy and grype on the first complete build
+      (2026-11-29). Not fixed in v0.12.3, upstream's latest release.
+    fixes: [CVE-2026-100352, CVE-2026-100353, CVE-2026-100354, CVE-2026-116587, CVE-2026-32285, CVE-2026-63209, CVE-2026-78661, CVE-2026-78669, GO-2026-6612, GO-2026-6603, GO-2026-6611, GO-2026-6617, GO-2026-6610, GO-2026-6865, GO-2026-6355, GO-2026-6354, GHSA-6g7g-w4f8-9c9x, GHSA-mgcc-cww5-fp2q, GHSA-rj39-cv6w-8wv7]
+    bumps:
+      - github.com/buger/jsonparser v1.1.1 -> v1.1.2
+      - github.com/getkin/kin-openapi v0.147.0 -> v0.149.0
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - github.com/klauspost/compress v1.18.5 -> v1.20.2
+      - golang.org/x/crypto v0.55.0 -> v0.58.0
+      - golang.org/x/net v0.58.0 -> v0.62.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that

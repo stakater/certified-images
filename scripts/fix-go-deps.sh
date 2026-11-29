@@ -65,6 +65,14 @@ git -C "$work/src" diff -- go.mod go.sum >"$PATCH"
 drop_vendor=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq -r '.build.dropVendor // false')
 ignore='^ M (go\.mod|go\.sum)$'
 [ "$drop_vendor" != "true" ] || ignore='^ M (go\.mod|go\.sum)$|^ D vendor/'
+# Extra pinned sources (build.extraSources, ADR-003 decision 10) are put into
+# the tree by fetch-source.sh too, as untracked directories.
+while IFS= read -r top; do
+  [ -n "$top" ] || continue
+  ignore="$ignore|^\\?\\? ${top//./\\.}/\$"
+done <<EOF2
+$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq -r '(.build.extraSources // [])[] | .path | split("/")[0]' | sort -u)
+EOF2
 others=$(git -C "$work/src" status --porcelain | grep -vE "$ignore" || true)
 [ -z "$others" ] || {
   echo "fix-go-deps: go get changed files other than go.mod and go.sum:" >&2

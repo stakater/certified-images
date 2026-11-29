@@ -204,9 +204,9 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor), deviations, test command, Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor, and extraSources for a part built from a second repository), deviations, test command, Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI runtime stage
-images/<name>/patches/*.patch  optional dependency-only patches, each listed under deviations
+images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it
@@ -214,7 +214,7 @@ images/<name>/functional/test.sh optional test of what the image does; gets TEST
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
-scripts/fetch-source.sh        pinned commit, moved-tag check, dependency-only patches, drops upstream's vendor/ when image.yaml says so
+scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources, dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step)
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
