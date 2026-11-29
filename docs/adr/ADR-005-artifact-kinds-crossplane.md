@@ -1,6 +1,6 @@
 # ADR-005: Artifact kinds: container and Crossplane xpkg (SCO wrappers)
 
-- **Status:** Proposed (container implemented; xpkg being built, story X.1). Edited 2026-11-25 during review, 2026-11-27 after a spike and 2026-11-29 after a second spike, before first acceptance.
+- **Status:** Proposed (container implemented; xpkg being built, story X.1). Edited 2026-11-25 during review, 2026-11-27 after a spike and 2026-11-29 after a second and a third spike, before first acceptance.
 - **References:** Crossplane package model and its package specification (`contributing/specifications/xpkg.md`), `crossplane xpkg build --embed-runtime-image`, official extension release workflow, `ImageConfig`, `DeploymentRuntimeConfig`; Upbound UXP as prior art for a vendor Crossplane distribution (see `docs/references.md` §6)
 
 ## Context
@@ -45,6 +45,16 @@ Crossplane 2.5.0 and `crossplane-contrib/provider-kubernetes` v1.4.1, built on U
 - Crossplane installed that image as a Provider: Installed and Healthy, 9 CRDs. The pod ran as an arbitrary UID in group 0 with a read-only root filesystem, set by a `DeploymentRuntimeConfig`, and created the object it was asked for.
 - ⚠️ Risk: the specification calls reading the flattened filesystem "primarily for backwards compatibility". If a later Crossplane drops it, every package fails its smoke test, which installs it into a real Crossplane; the fix is a step that annotates the layer.
 - What the CLI did that we now do ourselves: it lints the package. `scripts/check-package.sh` checks the same rules of the specification, and the smoke test has Crossplane itself accept or refuse the package.
+
+## What the third spike showed (2026-11-29): Configurations
+The owner asked whether SCO's compositions can be on UBI too, and pass preflight. A Configuration (composite resource definitions and compositions) is a package like a provider, but Crossplane only reads it and never runs it. Tried with a small one built on `ubi9/ubi-micro` by a five-line Containerfile (`/package.yaml`, `/licenses`, the required labels, `USER 1001`), 23 MB:
+
+- **Red Hat's preflight passed every check** (1.23.0, dry run), `BasedOnUbi` and `HasSupportedRedHatBaseImage` among them. `ubi-micro` is accepted as a base.
+- **Crossplane 2.5.0 installed it**: Installed and Healthy, the definition established, the composition present.
+- **It fetched its dependency by itself, from where the package said**: `dependsOn` named `ghcr.io/stakater/ubi/function-kcl`, and Crossplane installed that function from our registry. That is what rule 3 is for: had it named upstream's registry, upstream's build would have been pulled.
+- **The composition worked**: a resource of the new kind produced the ConfigMap its KCL program describes.
+
+So a Configuration can be `kind: xpkg` with `package.type: configuration`. Not built: the factory's package check and smoke test know providers and functions only (a Configuration holds definitions and compositions, and has no pod), and an image with nothing to run needs an answer for the start-up test. ⚠️ Open: SCO's compositions are Stakater's own code, so whether they are built here or in SCO's repository (ADR-006) is the owner's decision; whether Red Hat wants a never-run image as an operand goes with question 2.
 
 ## Open questions (all must be answered before the first xpkg; this ADR stays Proposed until then)
 1. **Answered.** The pod runs the xpkg itself (spike, 2026-11-27). An xpkg built on our UBI runtime image passes Red Hat's preflight: on 2026-11-29 the pull request that adds `images/provider-kubernetes` ran `preflight check container` (1.23.0, dry run, nothing submitted) on it and every check passed, among them HasLicense, HasRequiredLabel, RunAsNonRoot, LayerCountAcceptable, HasModifiedFiles and BasedOnUbi. That is the tool's verdict on the image, not Red Hat's answer to question 2.
