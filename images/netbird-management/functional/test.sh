@@ -63,3 +63,30 @@ if [ "$issuer" != "$ISSUER" ]; then
   exit 1
 fi
 echo "ok   - the embedded identity provider serves discovery for $ISSUER"
+
+# Persistence (ADR-010 layer 3; copied from Hummingbird's "persistence"
+# tests): what it stored survives a restart, and survives being killed. The
+# data directory is a volume that outlives the pod (smoke/deploy.sh).
+# shellcheck source=scripts/functional-lib.sh
+. "$(dirname "$0")/../../../scripts/functional-lib.sh"
+TIMEOUT=${TEST_TIMEOUT:-90}
+restart_pod "$NS" management "$((TIMEOUT * 2))" || {
+  echo "FAIL - persistence: the management server did not come back after being stopped" >&2
+  kubectl -n "$NS" logs management --tail=15 >&2 || true
+  exit 1
+}
+if [ "$(setup_required)" != "false" ]; then
+  echo "FAIL - persistence: after a clean restart the instance asks to be set up again; the first user is gone" >&2
+  exit 1
+fi
+echo "ok   - the first user is still there after a clean restart"
+restart_pod "$NS" management "$((TIMEOUT * 2))" "--grace-period=0 --force" || {
+  echo "FAIL - persistence: the management server did not come back after being killed" >&2
+  kubectl -n "$NS" logs management --tail=15 >&2 || true
+  exit 1
+}
+if [ "$(setup_required)" != "false" ]; then
+  echo "FAIL - persistence: after being killed the instance asks to be set up again; the first user is gone" >&2
+  exit 1
+fi
+echo "ok   - and after being killed"
