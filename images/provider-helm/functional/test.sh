@@ -10,8 +10,8 @@
 # Control: the ConfigMap does not exist before the Release does.
 #
 # The chart is made here (one ConfigMap) and needs no internet: it is stored
-# as a blob in the registry the smoke test already runs in this namespace,
-# and the provider downloads it from there over HTTP.
+# as a blob in the registry the smoke test already runs in this namespace
+# (written with kubectl exec), and the provider downloads it over HTTP.
 #
 # The provider acts with its own service account ("InjectedIdentity"), which
 # is given rights on ConfigMaps and Secrets (where Helm keeps a release) in
@@ -47,10 +47,23 @@ if command -v sha256sum >/dev/null; then
 else
   sum=$(shasum -a 256 "$work/smoke-0.1.0.tgz" | cut -d' ' -f1)
 fi
-blob="/v2/charts/smoke/blobs"
-kubectl create --raw "/api/v1/namespaces/$NS/pods/$REGISTRY:5000/proxy$blob/uploads/?digest=sha256:$sum" \
-  -f "$work/smoke-0.1.0.tgz" >/dev/null || {
+# Put the chart where the registry keeps a blob and say the repository
+# "charts/smoke" has it. Written into the registry's storage directly: its
+# upload API takes two requests, and kubectl can make only the first.
+store=/var/lib/registry/docker/registry/v2
+prefix=$(printf '%s' "$sum" | cut -c1-2)
+kubectl -n "$NS" exec -i "$REGISTRY" -- sh -c "
+  set -e
+  mkdir -p $store/blobs/sha256/$prefix/$sum $store/repositories/charts/smoke/_layers/sha256/$sum
+  cat >$store/blobs/sha256/$prefix/$sum/data
+  printf '%s' sha256:$sum >$store/repositories/charts/smoke/_layers/sha256/$sum/link
+" <"$work/smoke-0.1.0.tgz" || {
   echo "FAIL - could not store the test chart in the namespace's registry" >&2
+  exit 1
+}
+blob="/v2/charts/smoke/blobs"
+kubectl get --raw "/api/v1/namespaces/$NS/pods/$REGISTRY:5000/proxy$blob/sha256:$sum" >/dev/null || {
+  echo "FAIL - the namespace's registry does not serve the test chart" >&2
   exit 1
 }
 ip=$(kubectl -n "$NS" get service "$REGISTRY" -o jsonpath='{.spec.clusterIP}')
