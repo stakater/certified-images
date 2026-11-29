@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Test the newest published release of an image again, without rebuilding it:
+#   scripts/retest-image.sh images/<name> <output-dir>
+#
+# Looks up the newest release of the image's current upstream version on
+# GHCR, pulls exactly that, and runs the smoke test and the functional test on
+# it, on a throwaway kind cluster, the way a pull request does for a fresh
+# build (ADR-010 layer 7; copied from Konflux's periodic integration tests and
+# Hummingbird's IMAGE_URL= mode, docs/references.md section 10).
+#
+# Writes <output-dir>/test.log and prints key=value lines: published, tag,
+# ref, digest, result (passed or failed). Exits 0 whether the test passes or
+# fails; it fails only if it could not look. The caller decides what a failed
+# test means.
+set -euo pipefail
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/lib.sh"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+DIR=${1:?usage: retest-image.sh images/<name> <output-dir>}
+OUT=${2:?usage: retest-image.sh images/<name> <output-dir>}
+DIR=$(cd "${DIR%/}" && pwd)
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+
+plan=$("$ROOT/scripts/publish-plan.sh" "$DIR")
+repo=$(printf '%s\n' "$plan" | sed -n 's/^staging_repository=//p')
+version=$(printf '%s\n' "$plan" | sed -n 's/^version=//p')
+tags=$("$ROOT/scripts/list-tags.sh" "$repo")
+tag=$(printf '%s\n' "$tags" | "$ROOT/scripts/latest-release.sh" "$version")
+if [ -z "$tag" ]; then
+  echo "published=false"
+  echo "retest-image: no release of $version is published at $repo" >&2
+  exit 0
+fi
+ref="$repo:$tag"
+
+"$ENGINE" pull --platform linux/amd64 "$ref" >&2 || {
+  echo "retest-image: could not pull $ref" >&2
+  exit 1
+}
+digest=$("$ENGINE" image inspect "$ref" --format '{{ index .RepoDigests 0 }}' 2>/dev/null | sed 's/.*@//')
+
+echo "published=true"
+echo "tag=$tag"
+echo "ref=$ref"
+echo "digest=$digest"
+if SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
+  echo "result=passed"
+else
+  echo "result=failed"
+fi
+tail -n 30 "$OUT/test.log" >&2

@@ -82,6 +82,7 @@ through a normal PR. A change to the pipeline, the rules or an ADR needs a story
 | `/add-image` | Adding a new upstream project to the factory | `.claude/skills/add-image/SKILL.md` |
 | `/fix-cve` | The CVE gate or the re-scan reports a vulnerability in an image | `.claude/skills/fix-cve/SKILL.md` |
 | Daily re-scan | Scans the newest published release of every image, keeps one issue per image, and opens a fix pull request on branch `auto/fix-<image>`. It never merges | `.github/workflows/rescan.yaml`, `scripts/auto-fix.sh` |
+| Daily re-test | Runs the smoke test and the functional test on the newest **published** release of every image, without rebuilding, and keeps one issue per image that fails (ADR-010) | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/report-test.sh` |
 | Verify hook | Runs `make verify` after every edit to a checked file, so an unverified change cannot be called done | `.claude/settings.json`, `scripts/verify-hook.sh` |
 
 If the hook reports a failure, fix it before doing anything else. Do not edit
@@ -248,6 +249,7 @@ scripts/site-data.sh           the catalogue site's data: every public image, it
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings
+scripts/retest-image.sh        tests the newest published release again, without rebuilding; report-test.sh keeps one issue per image that fails
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
 Makefile                       make verify (repo checks), make image (one image)

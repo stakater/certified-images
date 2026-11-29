@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Keep one GitHub issue per image whose published release fails its own tests:
+#   scripts/report-test.sh <image-name> <tag> <passed|failed> <log-file>
+#
+# The daily re-test (ADR-010 layer 7) runs the smoke test and the functional
+# test again on what is already published. A published image can stop
+# passing without changing: a test got stricter, a helper image moved, the
+# cluster version moved.
+#
+# failed and no open issue  -> open one, with the end of the test's output.
+# failed and an open issue  -> update its text.
+# passed and an open issue  -> close it.
+# Uses the gh CLI with the token in GH_TOKEN. Needs issues: write.
+set -euo pipefail
+
+IMAGE=${1:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
+TAG=${2:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
+RESULT=${3:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
+LOG=${4:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
+TITLE="Published $IMAGE fails its tests"
+LABEL=functional-test
+
+case "$RESULT" in
+  passed | failed) ;;
+  *)
+    echo "report-test: the result must be passed or failed, got '$RESULT'" >&2
+    exit 1
+    ;;
+esac
+
+open=$(gh issue list --state open --label "$LABEL" --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+
+if [ "$RESULT" = passed ]; then
+  if [ -n "$open" ]; then
+    gh issue close "$open" --comment "The re-test of \`$IMAGE:$TAG\` passes again."
+    echo "report-test: closed issue #$open"
+  else
+    echo "report-test: $IMAGE:$TAG passes, nothing to report"
+  fi
+  exit 0
+fi
+
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+{
+  echo "The daily re-test ran the smoke test and the functional test on the **published** image \`$IMAGE:$TAG\`, and it failed."
+  echo
+  echo "Nothing was rebuilt: this is the image customers can pull. Either the image has a defect its tests did not catch at build time, or something it is tested with changed (a helper image, the cluster version, the test itself)."
+  echo
+  echo "The end of the test's output:"
+  echo
+  echo '```'
+  if [ -s "$LOG" ]; then tail -n 40 "$LOG"; else echo "(no output was captured)"; fi
+  echo '```'
+  echo
+  echo "To reproduce: \`make smoke IMAGE=$IMAGE\` after pulling the tag, or re-run the \`retest\` workflow for this image."
+  echo
+  echo "_Last updated by the re-test on $(date -u +%Y-%m-%d)._"
+} >"$body"
+
+if [ -n "$open" ]; then
+  gh issue edit "$open" --body-file "$body" >/dev/null
+  echo "report-test: updated issue #$open"
+else
+  gh label create "$LABEL" --color D93F0B --description "A published image fails its own tests" --force >/dev/null 2>&1 || true
+  url=$(gh issue create --title "$TITLE" --label "$LABEL" --body-file "$body")
+  echo "report-test: opened $url"
+fi

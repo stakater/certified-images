@@ -1221,6 +1221,12 @@ expect_pass "fix-targets: OS packages and Go itself are not module targets" \
 cat >"$RT/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$GH_LOG"
+# Keep what an issue's text would have been, so a test can read it.
+prev=""
+for arg in "$@"; do
+  [ "$prev" = "--body-file" ] && cp "$arg" "$GH_LOG.body"
+  prev=$arg
+done
 case "$1 $2" in
   "issue list") printf '%s' "$STUB_OPEN_ISSUE" ;;
   "issue create") echo "https://github.com/x/y/issues/7" ;;
@@ -1246,6 +1252,31 @@ expect_pass "report-findings: no findings and an open issue: closes it" gh_did "
 report "" "$RT/none.jsonl"
 expect_pass "report-findings: no findings and no issue: does nothing" \
   bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+
+# report-test.sh (ADR-010 layer 7, story T.1): one issue per image whose
+# published release no longer passes its own tests, against the same stub gh.
+retest_report() { # <open issue number or empty> <passed|failed>
+  : >"$RT/gh.log"
+  printf 'FAIL - the image starts but does not do its job\n' >"$RT/test.log"
+  GH_LOG="$RT/gh.log" STUB_OPEN_ISSUE=$1 PATH="$RT/bin:$PATH" \
+    scripts/report-test.sh example v1.2.3-4 "$2" "$RT/test.log" >/dev/null 2>&1
+}
+retest_report "" failed
+expect_pass "report-test: a failure and no open issue: opens one" gh_did "^issue create"
+expect_pass "report-test: the issue is labelled so it can be found again" gh_did "functional-test"
+expect_pass "report-test: the issue carries the test's own output" \
+  grep -q "the image starts but does not do its job" "$RT/gh.log.body"
+expect_pass "report-test: and names the published tag" grep -q "example:v1.2.3-4" "$RT/gh.log.body"
+retest_report 7 failed
+expect_pass "report-test: a failure and an open issue: updates it" gh_did "^issue edit 7"
+expect_pass "report-test: and does not open a second one" bash -c "! grep -q '^issue create' '$RT/gh.log'"
+retest_report 7 passed
+expect_pass "report-test: a pass and an open issue: closes it" gh_did "^issue close 7"
+retest_report "" passed
+expect_pass "report-test: a pass and no issue: does nothing" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
+  env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
 
 # bump-base.sh: the UBI base digest, against a stub engine that reports NEW
 OLD_D=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
