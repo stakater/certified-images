@@ -13,6 +13,10 @@
 # filesystem. The namespace enforces Kubernetes' "restricted" pod security, so
 # the cluster rejects the pod if it asks for more.
 #
+# The pod also has no route to the internet: a network policy lets it reach
+# the cluster and the Kubernetes API server only, and a probe proves the
+# cluster enforces it.
+#
 # Passes only if the pod is admitted, becomes Ready, answers
 # http://<pod>:<smoke.port><smoke.path> with success, and has not restarted.
 # A Crossplane package (kind: xpkg) is installed into a real Crossplane by
@@ -39,6 +43,44 @@ set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
+
+# The init container that holds a pod back until the no-internet policy has
+# taken hold of it (see where the policy is applied, below). A deploy script
+# gets it as TEST_NO_INTERNET_INIT and adds it to the pods it makes.
+no_internet_init() { # <UID or empty>
+  jq -cn --arg image "$REGISTRY_IMAGE" --arg outside "${SMOKE_OUTSIDE_ADDRESS:-1.1.1.1}" '{
+    name: "wait-for-no-internet", image: $image,
+    command: [ "sh", "-c", ("i=0; while wget -q -T 3 -O /dev/null http://" + $outside
+      + "; do i=$((i+1)); if [ $i -ge 30 ]; then echo \"still reaches the internet: this cluster does not enforce the no-internet network policy\"; exit 1; fi; sleep 2; done; echo \"no route to the internet\"") ],
+    securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+  }'
+}
+
+# no_internet_policy <API server address>...: a NetworkPolicy for the pods
+# marked stakater.com/no-internet. They may reach every namespace of the
+# cluster (its DNS, and whatever the test deploys next to them) and the
+# Kubernetes API server, and nothing else. An image that needs the internet to
+# start or to serve cannot be shipped to an air-gapped cluster, and this is
+# where that shows (ADR-010 layer 4).
+no_internet_policy() {
+  local ips
+  ips=$(printf '%s\n' "$@" | jq -R . | jq -cs 'map(select(. != ""))')
+  jq -n --argjson ips "$ips" '{
+    apiVersion: "networking.k8s.io/v1", kind: "NetworkPolicy",
+    metadata: { name: "no-internet" },
+    spec: {
+      podSelector: { matchLabels: { "stakater.com/no-internet": "true" } },
+      policyTypes: ["Egress"],
+      egress: ([ { to: [ { namespaceSelector: {} } ] } ]
+        + ($ips | map({ to: [ { ipBlock: { cidr: (. + "/32") } } ] })))
+    }
+  }' | "$ENGINE" run --rm -i "$YQ_IMAGE" -P -o=yaml '.'
+}
+if [ "${1:-}" = "--render-policy" ]; then
+  shift
+  no_internet_policy "$@"
+  exit 0
+fi
 
 RENDER=""
 if [ "${1:-}" = "--render" ]; then
@@ -84,7 +126,7 @@ automount=false
 [ -d "$DIR/smoke" ] && automount=true
 
 render() {
-  printf '%s' "$JSON" | jq --arg ref "$REF" --arg name "$NAME" --arg uid "$RUN_AS_USER" \
+  printf '%s' "$JSON" | jq --arg ref "$REF" --arg name "$NAME" --arg uid "$RUN_AS_USER" --argjson init "$(no_internet_init)" \
     --argjson port "$PORT" --arg path "$PATH_" --argjson automount "$automount" '
     # smoke.files: {"/abs/path": "content"}. Each becomes a key in one ConfigMap,
     # mounted read-only at its path.
@@ -99,7 +141,7 @@ render() {
     {
       apiVersion: "v1",
       kind: "Pod",
-      metadata: { name: "smoke", labels: { "app.kubernetes.io/name": $name, "stakater.com/smoke-test": "true" } },
+      metadata: { name: "smoke", labels: { "app.kubernetes.io/name": $name, "stakater.com/smoke-test": "true", "stakater.com/no-internet": "true" } },
       spec: ({
         restartPolicy: "Never",
         automountServiceAccountToken: $automount,
@@ -107,6 +149,7 @@ render() {
           { runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
           + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)
         ),
+        initContainers: [ $init ],
         containers: [
           ({
             name: "app",
@@ -161,7 +204,8 @@ test_env() { # runs a script of the image with what it may know
     TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" \
     TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
     TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" \
-    TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" "$@"
+    TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" \
+    TEST_NO_INTERNET_INIT="$(no_internet_init)" "$@"
 }
 cleanup() {
   # What the image's own deploy script created outside the namespace.
@@ -202,6 +246,21 @@ kubectl label namespace "$NS" --overwrite \
   pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest >/dev/null
 echo "ok   - namespace $NS enforces restricted pod security"
 
+# No route to the internet for the image under test. A policy takes a moment
+# to apply to a new pod, and an image that fetches something in its first
+# second would slip through (seen with a fixture, 2026-11-29). So the pod
+# gets an init container (NO_INTERNET_INIT, below) that waits until it can no
+# longer reach an address outside the cluster, and only then does the image
+# start. If the cluster never blocks it, the init container fails and so does
+# the test: a cluster that does not enforce network policies does not pass by
+# default.
+api_ips=$(kubectl get endpointslices.discovery.k8s.io -n default -l kubernetes.io/service-name=kubernetes \
+  -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\n"}{end}' 2>/dev/null | sort -u)
+[ -n "$api_ips" ] || fail "could not find the address of the Kubernetes API server"
+# shellcheck disable=SC2086 # one argument per address
+no_internet_policy $api_ips | kubectl -n "$NS" apply -f - >/dev/null || fail "could not apply the no-internet network policy"
+echo "ok   - the no-internet network policy is in place for the pods marked for it"
+
 shopt -s nullglob
 extras=("$DIR"/smoke/*.yaml)
 shopt -u nullglob
@@ -238,11 +297,13 @@ else
     ready=$(kubectl -n "$NS" get pod smoke -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
     phase=$(kubectl -n "$NS" get pod smoke -o jsonpath='{.status.phase}' 2>/dev/null || true)
     [ "$ready" = "True" ] && break
+    init_exit=$(kubectl -n "$NS" get pod smoke -o jsonpath='{.status.initContainerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)
+    case "$init_exit" in "" | 0) ;; *) fail "the pod could still reach the internet after a minute: this cluster does not enforce the no-internet network policy, so the test cannot show the image works without it" ;; esac
     case "$phase" in Failed | Succeeded) fail "the container exited before becoming Ready (phase $phase)" ;; esac
     [ "$(date +%s)" -lt "$deadline" ] || fail "the pod did not become Ready within ${TIMEOUT}s"
     sleep 2
   done
-  echo "ok   - pod is Ready (UID ${RUN_AS_USER:-assigned by the cluster}, read-only root filesystem, no capabilities)"
+  echo "ok   - pod is Ready (UID ${RUN_AS_USER:-assigned by the cluster}, read-only root filesystem, no capabilities, no route to the internet)"
 
   kubectl get --raw "/api/v1/namespaces/$NS/pods/smoke:$PORT/proxy$PATH_" >/dev/null 2>&1 ||
     fail "GET $PATH_ on port $PORT did not succeed"

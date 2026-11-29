@@ -161,7 +161,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint |
 | Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
-| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities), becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
+| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Functional | What the image does, not just that it starts. **Required for every image** (ADR-010): `functional/test.sh` runs against the running image and its exit status decides. An image without one carries `test.functionalWaiver` in `image.yaml`, with a reason and a date at most 30 days ahead on which the rule fails. The same test runs wherever the pipeline has a cluster | `images/<name>/functional/test.sh`, run by `scripts/smoke-test.sh` |
 | Stack | Images that only work together are built from the same checkout and run with each other, not with upstream's builds of their peers | `stacks/<name>/images`, `stacks/<name>/test.sh`, run by `scripts/stack-test.sh`, `make stack STACK=<name>` |
 | End to end | A PR run goes prefetch → offline build → SBOM → CVE gate → preflight → publish rehearsal against a local registry; a separate job proves builds cannot reach the network | `build-certify.yaml`, `make test-hermetic` |
@@ -212,7 +212,7 @@ images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinn
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
-images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it
+images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
@@ -227,9 +227,9 @@ scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.y
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it); check-vex.sh checks exceptions
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network
-scripts/smoke-test.sh          runs the image as a pod under restricted pod security and asks it to serve
+scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
 scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
-scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail
+scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat

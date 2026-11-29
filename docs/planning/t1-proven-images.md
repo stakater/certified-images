@@ -84,7 +84,18 @@ image, so they need no cluster:
   `shutdown`);
 - a bad configuration gives a non-zero exit and a message, where the image
   takes one (Hummingbird `exit-on-invalid-kubeconfig`).
-- **ours to add, nobody else does: it starts and serves with no network.**
+- **ours to add, nobody else does: it starts and serves with no route to the
+  internet.** Done in the smoke test, not in `test-image.sh`: a network policy
+  lets the pod reach the cluster and the Kubernetes API server only. A policy
+  takes a moment to apply to a new pod, and a fetch in the first second gets
+  through (found by the self-test fixture), so an init container holds the
+  image back until the internet is out of reach, and fails if it never is.
+  Covered: every image tested as one pod, every Crossplane package,
+  netbird-management and prometheus. ⚠️ Not yet: images that deploy themselves
+  through a chart or an operator (crossplane, etcd-druid and its two operands,
+  kcp); their deploy scripts must add the label and the init container.
+- Status 2026-11-29: the first six checks are `scripts/check-hygiene.sh`
+  (all 21 images pass). Still to do: versions, shutdown, a bad configuration.
 
 **Step 4 — more than one scenario per image.** Each functional test is
 reviewed against the list Hummingbird has for the same software, where it has

@@ -1,0 +1,9 @@
+# Fixture for scripts/test-smoke.sh: an image that fetches something from the
+# internet at start-up and gives up if it cannot. It runs fine on a laptop and
+# must FAIL the smoke test, which gives the pod no route out of the cluster.
+# It never listens, so it could not pass either way; what the test looks for
+# is that it EXITS, which happens only when the internet is out of reach.
+ARG BASE_TAG=latest@sha256:08d4c70f1baf6537a0728656cf7942d561e74a35916509d205b6519861266352
+FROM registry.access.redhat.com/ubi9/ubi-minimal:${BASE_TAG}
+USER 1001
+ENTRYPOINT ["sh", "-c", "curl -s -m 8 -o /dev/null http://1.1.1.1 || { echo 'cannot reach the internet, giving up'; exit 1; }; sleep 3600"]

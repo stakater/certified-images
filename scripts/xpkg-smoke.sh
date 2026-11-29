@@ -139,12 +139,18 @@ echo "ok   - the image under test is in the cluster's registry as $package"
 
 # 3. The package, installed by Crossplane.
 jq -n --arg name "$NAME" --arg kind "$KIND" --arg package "$package" --arg image "$IMAGE" \
-  --argjson pod "$pod_security" --argjson writable "$writable" '
+  --argjson pod "$pod_security" --argjson writable "$writable" \
+  --argjson init "$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)" '
   { apiVersion: "v1", kind: "List", items: [
     { apiVersion: "pkg.crossplane.io/v1beta1", kind: "DeploymentRuntimeConfig",
       metadata: { name: ("xpkg-smoke-" + $name) },
-      spec: { deploymentTemplate: { spec: { selector: {}, template: { spec: {
+      spec: { deploymentTemplate: { spec: { selector: {}, template: {
+        # No route to the internet for the package under test (the policy is
+        # applied by scripts/smoke-test.sh).
+        metadata: { labels: { "stakater.com/no-internet": "true" } },
+        spec: {
         securityContext: $pod,
+        initContainers: $init,
         containers: [ {
           name: "package-runtime", image: $image, imagePullPolicy: "IfNotPresent",
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
@@ -187,4 +193,4 @@ restarts=$(printf '%s' "$pod" | jq -r '[.items[0].status.containerStatuses[]?.re
   echo "xpkg-smoke: the package's pod restarted ($restarts)" >&2
   exit 1
 }
-echo "ok   - its pod runs the image under test (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities), no restarts"
+echo "ok   - its pod runs the image under test (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities, no route to the internet), no restarts"
