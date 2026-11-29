@@ -1156,6 +1156,7 @@ passes the declared environment|name: "?LOG_LEVEL
 passes the declared arguments|^ +- serve$
 never restarts on its own, so a crash is visible|restartPolicy: Never
 is marked as having no route to the internet|stakater.com/no-internet: "?true
+is given 30 seconds to stop when asked|terminationGracePeriodSeconds: 30
 CASES
 # No route to the internet (ADR-010 layer 4, ours: nobody else tests it). The
 # policy lets the pod reach the cluster and nothing else.
@@ -1358,6 +1359,7 @@ case "$*" in
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
   *'apply -f -'*) cat >/dev/null ;;
+  *'delete pod smoke'*) sleep "${STUB_DELETE_SECONDS:-0}" ;;
 esac
 exit 0
 STUB
@@ -1380,6 +1382,12 @@ expect_pass "functional: an image without a functional test passes the smoke tes
 d=$(ft_image passes 'echo "functional test ran"; exit 0')
 expect_pass "functional: a passing functional test passes the smoke test" smoke "$d"
 expect_pass "functional: and the smoke test says it ran it" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'functional test passed'"
+# Shutdown (ADR-010 layer 4; Hummingbird's "shutdown" test): asked to stop, the
+# image stops in time. The stub cluster takes as long as it is told to.
+d=$(ft_image stops 'exit 0')
+expect_pass "shutdown: an image that stops at once passes" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'stopped within'"
+expect_fail "shutdown: an image that does not stop in time fails the smoke test" "did not stop within 1s" \
+  env STUB_DELETE_SECONDS=3 SMOKE_SHUTDOWN_SECONDS=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
 expect_fail "functional: a failing functional test fails the smoke test" "functional test failed" smoke "$d"
 expect_pass "functional: and the test's own explanation is shown" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the workload was not rolled'"

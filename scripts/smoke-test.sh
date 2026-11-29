@@ -144,6 +144,9 @@ render() {
       metadata: { name: "smoke", labels: { "app.kubernetes.io/name": $name, "stakater.com/smoke-test": "true", "stakater.com/no-internet": "true" } },
       spec: ({
         restartPolicy: "Never",
+        # Asked to stop, it has this long before it is killed; the shutdown
+        # check below expects it to need much less.
+        terminationGracePeriodSeconds: 30,
         automountServiceAccountToken: $automount,
         securityContext: (
           { runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
@@ -340,6 +343,24 @@ if [ -d "$DIR/functional" ]; then
   else
     fail "functional test failed: the image starts but does not do its job"
   fi
+fi
+
+# Shutdown (ADR-010 layer 4; copied from Hummingbird's "shutdown" test): asked
+# to stop, the image stops. Deleting the pod sends SIGTERM and, 30 seconds
+# later, SIGKILL. An image that takes the full 30 seconds ignored the request
+# and was killed: it would lose whatever it had not written yet, and it slows
+# every rollout. Only for images run as the generic pod; one that deploys
+# itself may be several pods.
+if [ "$custom" = false ]; then
+  limit=${SMOKE_SHUTDOWN_SECONDS:-15}
+  started=$(date +%s)
+  kubectl -n "$NS" delete pod smoke --wait=true --timeout=90s >/dev/null 2>&1 || fail "the pod could not be deleted"
+  took=$(($(date +%s) - started))
+  [ "$took" -le "$limit" ] || fail "the image did not stop within ${limit}s of being asked to (it took ${took}s): it ignores SIGTERM or shuts down too slowly"
+  echo "ok   - asked to stop, it stopped within ${limit}s (${took}s)"
+fi
+
+if [ -d "$DIR/functional" ]; then
   echo "smoke-test: $NAME works and does its job on this cluster under restricted pod security"
 else
   echo "smoke-test: $NAME works on this cluster under restricted pod security"

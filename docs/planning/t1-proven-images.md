@@ -99,8 +99,11 @@ image, so they need no cluster:
   (all 21 images pass). The version check is rule 22 and a step of
   `scripts/test-image.sh`: 10 images name the command that prints their
   version; 11 say why they have none (three functions and etcd-wrapper compile
-  none in; seven compile one in but have no flag that prints it). Still to do:
-  shutdown, a bad configuration.
+  none in; seven compile one in but have no flag that prints it). Shutdown is
+  in the smoke test for images run as one pod: deleted, the pod must be gone
+  within 15 seconds (it would be killed at 30). ⚠️ Not for packages or images
+  that deploy themselves, and the exit code is not seen. Still to do: a bad
+  configuration.
 
 **Step 4 — more than one scenario per image.** Each functional test is
 reviewed against the list Hummingbird has for the same software, where it has
