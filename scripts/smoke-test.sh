@@ -48,9 +48,9 @@ set -euo pipefail
 # taken hold of it (see where the policy is applied, below). A deploy script
 # gets it as TEST_NO_INTERNET_INIT and adds it to the pods it makes.
 no_internet_init() { # <UID or empty>
-  jq -cn --arg image "$REGISTRY_IMAGE" --arg outside "${SMOKE_OUTSIDE_ADDRESS:-1.1.1.1}" '{
+  jq -cn --arg image "$UBI_MINIMAL_IMAGE" --arg outside "${SMOKE_OUTSIDE_ADDRESS:-1.1.1.1}" '{
     name: "wait-for-no-internet", image: $image,
-    command: [ "sh", "-c", ("i=0; while wget -q -T 3 -O /dev/null http://" + $outside
+    command: [ "sh", "-c", ("i=0; while curl -s -m 3 -o /dev/null http://" + $outside
       + "; do i=$((i+1)); if [ $i -ge 30 ]; then echo \"still reaches the internet: this cluster does not enforce the no-internet network policy\"; exit 1; fi; sleep 2; done; echo \"no route to the internet\"") ],
     securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   }'
