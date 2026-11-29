@@ -244,6 +244,15 @@ fail() {
 kubectl create namespace "$NS" >/dev/null
 kubectl label namespace "$NS" --overwrite \
   pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest >/dev/null
+# A new namespace gets its default service account a moment later, and a pod
+# created before that is refused ("serviceaccount default not found": seen in
+# CI on 2026-11-29). Wait for it, so that refusal is never mistaken for one
+# by pod security.
+sa_deadline=$(($(date +%s) + 60))
+until kubectl -n "$NS" get serviceaccount default >/dev/null 2>&1; do
+  [ "$(date +%s)" -lt "$sa_deadline" ] || fail "the namespace did not get its default service account within 60s"
+  sleep 1
+done
 echo "ok   - namespace $NS enforces restricted pod security"
 
 # No route to the internet for the image under test. A policy takes a moment
