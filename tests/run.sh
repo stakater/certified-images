@@ -502,6 +502,45 @@ mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
 expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
 
+# ------------------------------------------------------- check-hygiene.sh
+# Checks applied to every image (ADR-010 layer 4, story T.1 step 3), copied
+# from Docker Official Images, Hummingbird and dockle. They work on what
+# test-image.sh extracts from the built image, so they are tested on fixtures.
+HY="$TMP/hygiene"
+hygiene() { # <case> <command that edits the copy, run inside it>
+  local dir="$HY/$1"
+  rm -rf "$dir" && mkdir -p "$dir" && cp "$FIX/hygiene/good/"* "$dir/"
+  (cd "$dir" && eval "$2")
+  echo "$dir"
+}
+expect_pass "check-hygiene: a clean image passes" scripts/check-hygiene.sh "$FIX/hygiene/good"
+while IFS='|' read -r name edit pattern; do
+  [ -z "$name" ] && continue
+  dir=$(hygiene "$name" "$edit")
+  expect_fail "check-hygiene: $name fails" "$pattern" scripts/check-hygiene.sh "$dir"
+done <<'CASES'
+a user given by name|sed -i.bak 's/"User": "1001"/"User": "app"/' config.json|numeric
+no user at all|sed -i.bak 's/"User": "1001"/"User": ""/' config.json|numeric
+neither an entrypoint nor a command|sed -i.bak 's#"Entrypoint": \["/usr/local/bin/app"\]#"Entrypoint": null#' config.json|entrypoint
+a PATH with the current directory in it|sed -i.bak 's#PATH=/usr/local/sbin#PATH=.:/usr/local/sbin#' config.json|PATH
+a PATH with an empty entry|sed -i.bak 's#PATH=/usr/local/sbin:#PATH=/usr/local/sbin::#' config.json|PATH
+a PATH with a relative entry|sed -i.bak 's#PATH=/usr/local/sbin#PATH=bin:/usr/local/sbin#' config.json|PATH
+a password hash in /etc/shadow|printf 'app:$6$salt$hash:19000:0:99999:7:::\n' >>shadow|password
+an empty root password|sed -i.bak 's/^root:\*:/root::/' shadow|password
+a password hash in /etc/passwd|printf 'app:$1$salt$hash:1001:0::/:/bin/sh\n' >>passwd|password
+a setuid file the base image does not have|printf -- '-rwsr-xr-x 0/0 100 2026-11-01 00:00 usr/local/bin/helper\n' >>files.txt|setuid.*usr/local/bin/helper
+a setgid file the base image does not have|printf -- '-rwxr-sr-x 0/0 100 2026-11-01 00:00 usr/local/bin/helper\n' >>files.txt|setuid.*usr/local/bin/helper
+a git directory left in the image|printf -- '-rw-r--r-- 0/0 100 2026-11-01 00:00 src/.git/config\n' >>files.txt|left behind.*\.git
+build leftovers in /tmp|printf -- '-rw-r--r-- 0/0 100 2026-11-01 00:00 tmp/hermeto.env\n' >>files.txt|left behind.*tmp/hermeto.env
+a missing file listing|rm files.txt|files.txt
+CASES
+dir=$(hygiene command-only "sed -i.bak 's|\"Entrypoint\": \\[\"/usr/local/bin/app\"\\]|\"Entrypoint\": null, \"Cmd\": [\"app\", \"serve\"]|' config.json")
+expect_pass "check-hygiene: a command without an entrypoint passes" scripts/check-hygiene.sh "$dir"
+dir=$(hygiene shadow-absent 'rm shadow')
+expect_pass "check-hygiene: an image with no /etc/shadow passes" scripts/check-hygiene.sh "$dir"
+dir=$(hygiene base-setuid 'printf "%s\n" "-rwsr-xr-x 0/0 100 2026-11-01 00:00 usr/bin/mount" >>files.txt; printf "usr/bin/mount\n" >>base-setuid.txt')
+expect_pass "check-hygiene: a setuid file that comes with the base image passes" scripts/check-hygiene.sh "$dir"
+
 # ------------------------------------------------------------ check-vex.sh
 # NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
 VEX_NOW=1796083200

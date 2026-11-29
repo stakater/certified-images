@@ -1,0 +1,7 @@
+drwxr-xr-x 0/0 0 2026-11-01 00:00 etc/
+-rw-r--r-- 0/0 100 2026-11-01 00:00 etc/passwd
+-rwsr-xr-x 0/0 100 2026-11-01 00:00 usr/bin/su
+-r-xr-xr-x 1001/0 100 2026-11-01 00:00 usr/local/bin/app
+-rw-r--r-- 0/0 100 2026-11-01 00:00 licenses/LICENSE
+drwxrwxrwt 0/0 0 2026-11-01 00:00 tmp/
+lrwxrwxrwx 0/0 0 2026-11-01 00:00 bin -> usr/bin
