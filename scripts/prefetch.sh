@@ -37,6 +37,16 @@ hermeto inject-files ./hermeto-output --for-output-dir "$IN_BUILD_DIR"
 
 [ -s "$CTX/hermeto-output/bom.json" ] || die "Hermeto produced no dependency SBOM (hermeto-output/bom.json)"
 
+# Everything prefetched must be readable by whoever runs the build. Hermeto
+# keeps each file's mode as its package had it, and some Rust crates carry
+# files only their owner may read (0640). Hermeto runs as root in its
+# container, so on a CI runner those files could not be read when the build
+# context is sent, and the build saw them empty (seen 2026-11-29: cargo
+# refused the vendored crates, "the listed checksum ... has changed").
+# Changed from inside a container, because the files may belong to root.
+"$ENGINE" run --rm -v "$CTX:$CTX" --entrypoint chmod "$HERMETO_IMAGE" -R a+rX "$CTX/hermeto-output" ||
+  die "could not make the prefetched dependencies readable"
+
 # The build context must not carry git history.
 rm -rf "$CTX/src/.git"
 echo "prefetch: dependencies and SBOM in $CTX/hermeto-output" >&2
