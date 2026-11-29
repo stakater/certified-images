@@ -33,8 +33,8 @@ WORKDIR /kcl
 # .cargo/config.toml Hermeto put into the source.
 # The source must be the version the Go side expects. The library must run on
 # UBI 9: no glibc symbol newer than 2.34, and no shared library beyond the C
-# library, the maths library and libgcc_s, all of which UBI minimal has
-# (ADR-003 decision 9).
+# library with its loader, the maths library and libgcc_s, all of which UBI
+# minimal has (ADR-003 decision 9).
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN . /tmp/hermeto.env && \
     grep -qx "version = \"${KCL_VERSION}\"" Cargo.toml && \
@@ -44,7 +44,7 @@ RUN . /tmp/hermeto.env && \
     [ "$(printf '%s\n' GLIBC_2.34 "${newest}" | sort -V | tail -n 1)" = "GLIBC_2.34" ] && \
     needed=$(objdump -p target/release/libkcl.so | awk '$1 == "NEEDED" { print $2 }' | sort | tr '\n' ' ') && \
     echo "shared libraries needed: ${needed}" && \
-    [ "${needed}" = "libc.so.6 libgcc_s.so.1 libm.so.6 " ] && \
+    [ "${needed}" = "ld-linux-x86-64.so.2 libc.so.6 libgcc_s.so.1 libm.so.6 " ] && \
     mkdir -p /out && cp target/release/libkcl.so /out/libkcl.so
 
 ########## build stage (not shipped): the function ##########
