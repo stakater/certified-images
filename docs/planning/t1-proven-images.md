@@ -91,9 +91,10 @@ image, so they need no cluster:
   through (found by the self-test fixture), so an init container holds the
   image back until the internet is out of reach, and fails if it never is.
   Covered: every image tested as one pod, every Crossplane package,
-  netbird-management and prometheus. ⚠️ Not yet: images that deploy themselves
-  through a chart or an operator (crossplane, etcd-druid and its two operands,
-  kcp); their deploy scripts must add the label and the init container.
+  and every image that deploys itself except one. ⚠️ Not `crossplane`: its
+  job includes pulling packages from a registry, and its functional test
+  installs one from upstream's. Testing it with no route out needs that
+  package served from inside the cluster first.
 - Status 2026-11-29: the first six checks are `scripts/check-hygiene.sh`
   (all 21 images pass). Still to do: versions, shutdown, a bad configuration.
 

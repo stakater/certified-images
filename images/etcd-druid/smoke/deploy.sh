@@ -39,11 +39,18 @@ tag=${IMAGE##*:}
 # the default seccomp profile, a read-only root filesystem. With a UID given,
 # run as that arbitrary UID in group 0, as OpenShift does.
 uid=${TEST_RUN_AS_USER:-}
-patch=$(jq -cn --arg uid "$uid" '
+# The image starts only once the pod has no route to the internet
+# (scripts/smoke-test.sh hands over the init container that waits for that).
+init=${TEST_NO_INTERNET_INIT:-}
+init_list=$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)
+patch=$(jq -cn --arg uid "$uid" --argjson init "$init_list" '
   { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
     capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } }
   + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)
-  | { spec: { template: { spec: { containers: [ { name: "etcd-druid", securityContext: . } ] } } } }')
+  | { spec: { template: {
+        metadata: { labels: { "stakater.com/no-internet": "true" } },
+        spec: ({ containers: [ { name: "etcd-druid", securityContext: . } ] }
+          + (if ($init | length) > 0 then { initContainers: $init, securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } } + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)) } else {} end)) } } }')
 
 # The Deployment is applied first and patched at once: until the patch, the
 # namespace refuses its pods, which is the point of the namespace.
