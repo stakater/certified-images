@@ -42,6 +42,10 @@ deviations:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is compiled in and printed in the first log line at start-up ("Starting cost-model version ..."), but no flag prints it (tried --version, version, -v on 2026-11-29).
 
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
 # security and require this endpoint to answer. smoke/ holds what OpenCost

@@ -60,6 +60,10 @@ deviations:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is compiled in (as for the other NetBird servers), but this binary has no flag that prints it (tried --version, version, -v on 2026-11-29).
   # No functional test yet (ADR-010 rule: every image has one, or a waiver
   # that runs out). Step 2 of story T.1.
   functionalWaiver:

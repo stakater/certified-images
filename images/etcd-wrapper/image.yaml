@@ -39,6 +39,10 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["start-etcd", "--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream's build compiles no version into this binary, and it has no version flag (looked at v0.8.4, 2026-11-29).
 # Smoke test: this image is one of two containers that only work together.
 # smoke/deploy.sh runs a one-member etcd pod shaped like the one etcd-druid
 # creates, with this image as the etcd container and upstream's etcd-backup-restore image,

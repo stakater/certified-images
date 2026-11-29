@@ -38,6 +38,10 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--version"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
 # Smoke test: Prometheus needs a writable data directory, which the generic
 # smoke pod does not have. smoke/deploy.sh runs it as one pod under restricted
 # pod security with an emptyDir for its data, and waits for /-/ready.
