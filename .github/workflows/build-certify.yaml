@@ -142,6 +142,14 @@ jobs:
       - name: Certification dry run (preflight)
         run: make preflight IMAGE_DIR="$IMAGE_DIR"
 
+      # What was tested, by name, from the logs of the two test steps above
+      # (ADR-010 layer 8). On a publishing run it is signed and attached to the
+      # image below; on a pull request it is kept with the evidence.
+      - name: Test result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: make test-result IMAGE_DIR="$IMAGE_DIR" RUN_URL="$RUN_URL"
+
       - name: Publish rehearsal (local registry, no credentials)
         if: ${{ steps.mode.outputs.stage != 'true' }}
         run: make publish-rehearsal IMAGE_DIR="$IMAGE_DIR"
@@ -189,6 +197,7 @@ jobs:
           cosign sign --yes "$REF"
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
+          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
 
       - name: Attest build provenance (staged image)
         if: ${{ steps.mode.outputs.stage == 'true' }}
@@ -327,6 +336,7 @@ jobs:
           cosign sign --yes "$REF"
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
+          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
 
       - name: Attest build provenance (Red Hat image)
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}

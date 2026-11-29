@@ -21,6 +21,7 @@ IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
 .PHONY: verify lint lint-containerfiles lint-shell lint-workflows check-renovate check-images test \
+        test-result \
 	build test-image scan preflight image test-hermetic publish-rehearsal smoke test-smoke stack site
 
 verify: lint check-renovate check-images test ## run every check
@@ -67,11 +68,18 @@ image: build test-image smoke scan preflight ## build, test, scan and dry-run ce
 build: ## pinned source -> Hermeto prefetch -> offline build
 	ENGINE=$(ENGINE) CTX="$(CTX)" RELEASE="$(RELEASE)" scripts/build-image.sh $(IMAGE_DIR)
 
+# test-image and smoke keep their output in the evidence directory:
+# scripts/test-result.sh turns it into the list of what was tested (ADR-010).
 test-image: ## labels, /licenses, non-root, starts
-	ENGINE=$(ENGINE) RELEASE="$(RELEASE)" scripts/test-image.sh $(REF) $(IMAGE_DIR)
+	@mkdir -p "$(CTX)/evidence"
+	bash -o pipefail -c 'ENGINE=$(ENGINE) RELEASE="$(RELEASE)" scripts/test-image.sh $(REF) $(IMAGE_DIR) 2>&1 | tee "$(CTX)/evidence/test-image.txt"'
 
 smoke: ## run the image as a pod on a throwaway local cluster under restricted pod security
-	ENGINE=$(ENGINE) scripts/smoke-kind.sh $(REF) $(IMAGE_DIR)
+	@mkdir -p "$(CTX)/evidence"
+	bash -o pipefail -c 'ENGINE=$(ENGINE) scripts/smoke-kind.sh $(REF) $(IMAGE_DIR) 2>&1 | tee "$(CTX)/evidence/smoke.txt"'
+
+test-result: ## what was tested, as an in-toto test-result predicate (needs test-image and smoke first)
+	ENGINE=$(ENGINE) scripts/test-result.sh $(IMAGE_DIR) "$(CTX)/evidence" "$(RUN_URL)"
 
 # A stack: images that only work together, built and run with each other.
 #   make stack STACK=etcd

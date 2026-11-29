@@ -129,6 +129,13 @@ of the re-test: it compares labels with the checkout that built the image.
 attestation (`https://in-toto.io/attestation/test-result/v0.1`) listing the
 tests that passed, signed like the SBOM, and a "tested" line on the catalogue
 site.
+Built 2026-11-29, the attestation: `make test-image` and `make smoke` keep
+their output in the evidence directory; `scripts/test-result.sh` turns it into
+the predicate (a check is listed only if its `ok` line is in a log; a failure
+or a missing log gives no predicate; a waiver gives `WARNED`); the publish
+step attaches it with `cosign attest`. To read it:
+`cosign verify-attestation --type https://in-toto.io/attestation/test-result/v0.1 ...`
+with the same identity flags as for the SBOM. ⚠️ Not built: the site.
 
 ## Checks (red first)
 
