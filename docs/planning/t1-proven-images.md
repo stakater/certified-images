@@ -96,7 +96,11 @@ image, so they need no cluster:
   installs one from upstream's. Testing it with no route out needs that
   package served from inside the cluster first.
 - Status 2026-11-29: the first six checks are `scripts/check-hygiene.sh`
-  (all 21 images pass). Still to do: versions, shutdown, a bad configuration.
+  (all 21 images pass). The version check is rule 22 and a step of
+  `scripts/test-image.sh`: 10 images name the command that prints their
+  version; 11 say why they have none (three functions and etcd-wrapper compile
+  none in; seven compile one in but have no flag that prints it). Still to do:
+  shutdown, a bad configuration.
 
 **Step 4 — more than one scenario per image.** Each functional test is
 reviewed against the list Hummingbird has for the same software, where it has

@@ -30,6 +30,10 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--version"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
 # Smoke test: an operator cannot be tested as one bare pod. It needs its CRDs,
 # RBAC and configuration. smoke/deploy.sh renders upstream's own Helm chart
 # from the pinned source with this image, adds the settings restricted pod

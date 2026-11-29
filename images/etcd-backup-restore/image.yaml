@@ -39,6 +39,10 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--version"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
 # Smoke test: this image is one of two containers that only work together.
 # smoke/deploy.sh runs a one-member etcd pod shaped like the one etcd-druid
 # creates, with this image as the backup-restore sidecar and upstream's etcd-wrapper image,

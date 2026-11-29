@@ -154,6 +154,29 @@ start() { # <description> <extra run args...>
 start "starts as its own user (${cmd[*]})"
 start "starts as an arbitrary UID in group 0, as on OpenShift" --user 1234567:0
 
+# The binary reports the pinned upstream version (ADR-010 layer 4; copied from
+# Hummingbird's "versions" test). A build that compiled no version in, or the
+# wrong one, shows here.
+want=$(get .upstream.version)
+want=${want#v}
+vargs=()
+while IFS= read -r arg; do [ -n "$arg" ] && vargs+=("$arg"); done < <(printf '%s' "$JSON" | jq -r '(.test.version.command // [])[]')
+if [ "${#vargs[@]}" -gt 0 ]; then
+  ventry=$(get .test.version.entrypoint)
+  vrun=("$ENGINE" run --rm --network=none --platform linux/amd64)
+  [ -z "$ventry" ] || vrun+=(--entrypoint "$ventry")
+  vout=$("${vrun[@]}" "$REF" "${vargs[@]}" 2>&1 || true)
+  if printf '%s' "$vout" | grep -qF -- "$want"; then
+    echo "ok   - reports the pinned version ($want) for '${vargs[*]}'"
+  else
+    failures=$((failures + 1))
+    echo "FAIL - '${vargs[*]}' does not report the pinned version $want. It says:"
+    printf '%s\n' "$vout" | head -n 8 | sed 's/^/       /'
+  fi
+else
+  echo "ok   - reports no version, as image.yaml says: $(get .test.version.none | cut -c1-120)"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "test-image: $REF passed"

@@ -289,5 +289,21 @@ else
   fi
 fi
 
+# rule 22: the binary's version (ADR-010 layer 4; Hummingbird's "versions"
+# test). test.version.command says how to ask the image for its version, and
+# the build fails unless the answer names the pinned upstream version
+# (scripts/test-image.sh). An image whose binary reports no version says so,
+# and why, with test.version.none.
+v_command=$(printf '%s' "$JSON" | jq -c '.test.version.command // empty')
+v_none=$(get .test.version.none)
+if [ -n "$v_command" ] && [ -n "$v_none" ]; then
+  err 22 "test.version has both a command and a reason for none: keep one"
+elif [ -n "$v_command" ]; then
+  printf '%s' "$v_command" | jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' >/dev/null ||
+    err 22 "test.version.command must be a non-empty list of arguments that make the image print its version"
+elif [ -z "$v_none" ]; then
+  err 22 "test.version must say how the image reports its version (command, and entrypoint if it is not the image's own), or why it reports none (none)"
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

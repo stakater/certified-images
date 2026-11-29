@@ -60,6 +60,11 @@ deviations:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    entrypoint: /go/bin/netbird-signal
+    command: ["--version"]
   # No functional test yet (ADR-010 rule: every image has one, or a waiver
   # that runs out). Step 2 of story T.1.
   functionalWaiver:

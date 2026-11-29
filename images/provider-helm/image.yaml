@@ -51,6 +51,10 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is compiled in (pkg/version) and reported to Crossplane, but no flag prints it (tried --version, version, -v on 2026-11-29).
 
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
 # published image) under restricted pod security. functional/test.sh then has

@@ -70,6 +70,11 @@ deviations:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    entrypoint: /go/bin/netbird-mgmt
+    command: ["--version"]
 
 # Smoke test: it needs a configuration file and a writable data directory, so
 # it deploys itself (smoke/deploy.sh): one pod under restricted pod security,

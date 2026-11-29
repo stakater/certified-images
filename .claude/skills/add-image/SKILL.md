@@ -72,6 +72,11 @@ In `image.yaml`:
   namespace under restricted pod security, and exit 0 only when it is up.
   An optional `smoke/cleanup.sh` removes what it created outside the
   namespace. See `images/crossplane/smoke/`, which installs upstream's chart.
+- Set `test.version` in `image.yaml`: the `command` (and `entrypoint`, if the
+  image's own carries other arguments) that makes the binary print its
+  version. The build fails unless the output names the pinned upstream
+  version, which catches a build that compiled none in. If no flag prints it,
+  set `test.version.none` to the reason, after trying.
 - **Every image needs a functional test** (ADR-010, rule 21); "it starts" is
   not enough to publish. Add
   `images/<name>/functional/test.sh`: an executable that, given

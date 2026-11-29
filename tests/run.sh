@@ -205,6 +205,31 @@ expect_fail "check-image: a waiver more than 30 days ahead fails rule 21" "rule 
 dir=$(waived func-both later 2026-12-20) && cp -R "$FIX/image-good/functional" "$dir/"
 expect_fail "check-image: a waiver next to a functional test fails rule 21" "rule 21:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# rule 22 (ADR-010 layer 4, copied from Hummingbird's "versions" test): the
+# image says how its binary reports its version, so the build can check it is
+# the pinned one; or says why it reports none.
+ver() { # <case-name> <lines that replace the fixture's version block>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk -v block="$2" '
+    /^  version:$/ { skip = 1; if (block != "") printf "%s", block; next }
+    skip && /^    / { next }
+    { skip = 0; print }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(ver version-none-reason '  version:\n    none: the binary has no version flag and prints none at start-up\n')
+expect_pass "check-image: an image may say why its binary reports no version" scripts/check-image.sh "$dir"
+dir=$(ver version-entrypoint '  version:\n    entrypoint: /usr/local/bin/app\n    command: ["version"]\n')
+expect_pass "check-image: the version command may name another entrypoint" scripts/check-image.sh "$dir"
+dir=$(ver version-missing '')
+expect_fail "check-image: an image that does not say how it reports its version fails rule 22" "rule 22:.*test.version" scripts/check-image.sh "$dir"
+dir=$(ver version-empty-command '  version:\n    command: []\n')
+expect_fail "check-image: an empty version command fails rule 22" "rule 22:" scripts/check-image.sh "$dir"
+dir=$(ver version-both '  version:\n    command: ["--version"]\n    none: because\n')
+expect_fail "check-image: a version command next to a reason for none fails rule 22" "rule 22:.*both" scripts/check-image.sh "$dir"
+dir=$(ver version-none-empty '  version:\n    none: ""\n')
+expect_fail "check-image: no version without a reason fails rule 22" "rule 22:" scripts/check-image.sh "$dir"
+
 # rule 19 (story X.1, ADR-005): a Crossplane package is kind xpkg, says whether
 # it is a provider or a function, and carries /package.yaml. It needs no
 # smoke.port: scripts/xpkg-smoke.sh installs it into a real Crossplane.
@@ -311,10 +336,10 @@ expect_fail "new-image: refuses a name that is not a lowercase slug" "lowercase"
 # check-image must flag exactly those four.
 scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh images/annotated 2>&1)
 scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
-if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 4" ]; then
-  ok "new-image: scaffold fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags) and 21 (functional test)"
+if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 4" ]; then
+  ok "new-image: scaffold fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)"
 else
-  ko "new-image: scaffold fails only rules 4, 11, 14, 15 and 21" "got: '$scaffold_rules'
+  ko "new-image: scaffold fails only rules 4, 11, 14, 15, 21 and 22" "got: '$scaffold_rules'
 $scaffold_out"
 fi
 
