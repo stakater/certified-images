@@ -59,9 +59,10 @@ redhat:
   # package as an operand is not known (ADR-005 question 2).
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
-# Staged to ghcr.io/stakater/ubi/provider-kubernetes, private by default. To
-# make it public, add 'staging: {visibility: public}' on the owner's decision
-# (ADR-002).
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-11-29: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
 
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
