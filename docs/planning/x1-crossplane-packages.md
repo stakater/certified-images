@@ -81,6 +81,8 @@ file in `package/crds/`), **without the Crossplane CLI**:
   4. passes when the package is `Installed` and `Healthy`, its pod runs the
      image under test, and has not restarted.
   `scripts/xpkg-smoke-cleanup.sh` removes what is outside the namespace.
+  `smoke.writable` in `image.yaml` (added with provider-helm) lists paths the
+  pod gets as empty volumes, since its root filesystem is read-only.
   The image's own `functional/test.sh` runs afterwards, as for any image.
 - First package: `images/provider-kubernetes`. The others follow one by one;
   each is admitted on its own (ADR-005 rule 6).

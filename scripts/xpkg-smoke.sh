@@ -2,7 +2,8 @@
 # Smoke test for a Crossplane package (kind: xpkg): a real Crossplane installs it.
 # Run by scripts/smoke-test.sh in place of the generic pod, with TEST_NAMESPACE,
 # TEST_IMAGE, TEST_NAME, TEST_PACKAGE_TYPE (provider or function),
-# TEST_PACKAGE_VERSION, TEST_TIMEOUT and TEST_RUN_AS_USER set.
+# TEST_PACKAGE_VERSION, TEST_TIMEOUT and TEST_RUN_AS_USER set, and optionally
+# TEST_WRITABLE (image.yaml's smoke.writable).
 #
 # Crossplane does not run an image we hand it. It pulls a package from a
 # registry, reads /package.yaml from it, installs the CRDs, and runs the
@@ -32,6 +33,9 @@ TYPE=${TEST_PACKAGE_TYPE:?TEST_PACKAGE_TYPE must be set}
 VERSION=${TEST_PACKAGE_VERSION:?TEST_PACKAGE_VERSION must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
+# Paths the pod needs to write to (image.yaml's smoke.writable), as a JSON
+# list. Each becomes an emptyDir: the root filesystem is read-only.
+writable=${TEST_WRITABLE:-[]}
 
 case "$TYPE" in
   provider) KIND=Provider ;;
@@ -135,7 +139,7 @@ echo "ok   - the image under test is in the cluster's registry as $package"
 
 # 3. The package, installed by Crossplane.
 jq -n --arg name "$NAME" --arg kind "$KIND" --arg package "$package" --arg image "$IMAGE" \
-  --argjson pod "$pod_security" '
+  --argjson pod "$pod_security" --argjson writable "$writable" '
   { apiVersion: "v1", kind: "List", items: [
     { apiVersion: "pkg.crossplane.io/v1beta1", kind: "DeploymentRuntimeConfig",
       metadata: { name: ("xpkg-smoke-" + $name) },
@@ -143,8 +147,10 @@ jq -n --arg name "$NAME" --arg kind "$KIND" --arg package "$package" --arg image
         securityContext: $pod,
         containers: [ {
           name: "package-runtime", image: $image, imagePullPolicy: "IfNotPresent",
-          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
-        } ]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+          volumeMounts: ($writable | to_entries | map({ name: "writable-\(.key)", mountPath: .value }))
+        } ],
+        volumes: ($writable | to_entries | map({ name: "writable-\(.key)", emptyDir: {} }))
       } } } } } },
     { apiVersion: "pkg.crossplane.io/v1", kind: $kind,
       metadata: { name: $name },

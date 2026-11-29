@@ -1,0 +1,88 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005). Crossplane does not run an image we hand it: it pulls a
+# package, reads /package.yaml from it, installs the CRDs, and runs the
+# package image as the provider's pod. This image is that package.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-11-29:
+#   (a) no Red Hat image of it: ⚠️ not checked in Red Hat's catalog yet;
+#   (b) Apache-2.0;
+#   (c) maintained: v1.5.0 released 2026-10-15, last push 2026-11-26;
+#   (d) SCO deploys it (stated by the owner, 2026-11-29).
+kind: xpkg
+name: provider-helm
+displayName: Stakater build of Crossplane provider-helm
+summary: "Crossplane provider-helm rebuilt from source on Red Hat UBI"
+description: >-
+  provider-helm is a Crossplane provider that installs and manages Helm chart releases, on the cluster Crossplane runs in or on another one. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, helm, charts, provider-helm]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/provider-helm
+  # renovate: datasource=github-tags depName=crossplane-contrib/provider-helm
+  version: v1.5.0
+  commit: 3b8e155b2ab0919c6e2210e242e3bc3c71534ce9   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+# What kind of Crossplane package this is. The smoke test creates a Provider
+# or a Function accordingly, and scripts/check-package.sh checks package.yaml
+# against it.
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of 65532.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#   - the conversion webhook block of the Release CRD is added by awk in the
+#     Containerfile, not by kustomize and upstream's plugin. The result was
+#     compared with upstream's published v1.5.0 package on 2026-11-29: the
+#     same objects. ⚠️ Re-compare on every upstream bump: if upstream changes
+#     what its kustomize step does, ours must follow.
+#   - upstream's examples/ are not in the package.
+# The same: the binary's path and name, the entrypoint, the HELM_* environment,
+# the CRDs' API groups, and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security. functional/test.sh then has
+# the provider install a small chart and remove it again.
+smoke:
+  # Helm's cache and downloaded charts live under /tmp; the root filesystem
+  # is read-only, so the pod gets /tmp as an empty volume.
+  writable: ["/tmp"]
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002). ⚠️ Whether Red Hat accepts a Crossplane
+  # package as an operand is not known (ADR-005 question 2).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-11-29: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net, reported by trivy on
+      the first build (2026-11-29). Not fixed in v1.5.0, upstream's latest
+      release.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.62.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that

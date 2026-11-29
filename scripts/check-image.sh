@@ -160,7 +160,11 @@ esac
 if [ -e "$DIR/smoke/deploy.sh" ]; then
   [ -x "$DIR/smoke/deploy.sh" ] || err 14 "smoke/deploy.sh is not executable"
 elif [ "$kind" = xpkg ]; then
-  :
+  # smoke.writable: paths the package's pod gets as empty writable
+  # directories; its root filesystem is read-only.
+  if ! printf '%s' "$JSON" | jq -e '(.smoke.writable // []) | type == "array" and all(.[]; type == "string" and startswith("/"))' >/dev/null; then
+    err 14 "smoke.writable must be a list of absolute paths"
+  fi
 else
   smoke_port=$(get .smoke.port)
   smoke_path=$(get .smoke.path)
