@@ -1,7 +1,7 @@
 # ADR-005: Artifact kinds: container and Crossplane xpkg (SCO wrappers)
 
-- **Status:** Proposed (container implemented; xpkg designed, not built). Edited 2026-11-25 during review and 2026-11-27 after a spike, before first acceptance.
-- **References:** Crossplane package model, `crossplane xpkg build --embed-runtime-image`, official extension release workflow, `ImageConfig`, `DeploymentRuntimeConfig`; Upbound UXP as prior art for a vendor Crossplane distribution (see `docs/references.md` §6)
+- **Status:** Proposed (container implemented; xpkg being built, story X.1). Edited 2026-11-25 during review, 2026-11-27 after a spike and 2026-11-29 after a second spike, before first acceptance.
+- **References:** Crossplane package model and its package specification (`contributing/specifications/xpkg.md`), `crossplane xpkg build --embed-runtime-image`, official extension release workflow, `ImageConfig`, `DeploymentRuntimeConfig`; Upbound UXP as prior art for a vendor Crossplane distribution (see `docs/references.md` §6)
 
 ## Context
 SCO consumes many upstream Crossplane providers and functions. They are **not** deployed by OLM. Crossplane's package manager:
@@ -17,7 +17,7 @@ So rebuilding only the controller image is not enough. The package must be rebui
 | kind | Output | Certified with Red Hat? | Pipeline |
 |---|---|---|---|
 | `container` | UBI image | Yes (Partner Connect container component) | ADR-002/003/004 |
-| `xpkg` | One image: our UBI runtime image, built like `container`, with the package metadata added on top by `crossplane xpkg build --embed-runtime-image`. **That xpkg is the image the provider's pod runs** (spike, below) | Yes, as a container image: it is an ordinary OCI image on a UBI base, and it is the operand | Follows Crossplane's official reusable publish workflow |
+| `xpkg` | One image: our UBI runtime image, built like `container`, with the package metadata (`/package.yaml`) written by its own Containerfile. **That xpkg is the image the provider's pod runs** (spikes, below) | Yes, as a container image: it is an ordinary OCI image on a UBI base, and it is the operand | The same pipeline as `container` (ADR-002/003/004); the Crossplane CLI is not used (second spike, below) |
 
 OLM bundles for Stakater-owned operators are **not** a kind here. They are built in the product repo (ADR-006), so this repo's schema does not carry them.
 
@@ -38,8 +38,16 @@ Crossplane 2.5.0 and `crossplane-contrib/provider-nop` v0.6.0 on a local cluster
 
 So there is no "certified runtime image plus an uncertified xpkg". There is one image, and it has to be the certified one. Whether an xpkg passes Red Hat's preflight has not been tried; nothing about it looks unusual to preflight, since it is an OCI image on a UBI base with labels, licences and a non-root user, but that is the first thing to prove.
 
+## What the second spike showed (2026-11-29)
+Crossplane 2.5.0 and `crossplane-contrib/provider-kubernetes` v1.4.1, built on UBI 9 by a plain Containerfile:
+
+- **The Crossplane CLI is not needed.** The first version of this ADR built the package with `crossplane xpkg build --embed-runtime-image`. Since Crossplane 2.x the CLI lives in its own repository and would be one more tool to build or pin, and one more pipeline step after the image build. Crossplane's package specification says `package.yaml` must be in the root of the image's filesystem; it *prefers* a layer annotated `io.crossplane.xpkg: base`, and reads the flattened filesystem when no layer is annotated. So the Containerfile writes `/package.yaml` (upstream's `package/crossplane.yaml` followed by its CRDs, which is what the CLI writes) and nothing else changes.
+- Crossplane installed that image as a Provider: Installed and Healthy, 9 CRDs. The pod ran as an arbitrary UID in group 0 with a read-only root filesystem, set by a `DeploymentRuntimeConfig`, and created the object it was asked for.
+- ⚠️ Risk: the specification calls reading the flattened filesystem "primarily for backwards compatibility". If a later Crossplane drops it, every package fails its smoke test, which installs it into a real Crossplane; the fix is a step that annotates the layer.
+- What the CLI did that we now do ourselves: it lints the package. `scripts/check-package.sh` checks the same rules of the specification, and the smoke test has Crossplane itself accept or refuse the package.
+
 ## Open questions (all must be answered before the first xpkg; this ADR stays Proposed until then)
-1. **Answered by the spike:** the pod runs the xpkg itself. ⚠️ Still to prove: that an xpkg built on our UBI runtime image passes `preflight check container`.
+1. **Answered.** The pod runs the xpkg itself (spike, 2026-11-27). An xpkg built on our UBI runtime image passes Red Hat's preflight: on 2026-11-29 the pull request that adds `images/provider-kubernetes` ran `preflight check container` (1.23.0, dry run, nothing submitted) on it and every check passed, among them HasLicense, HasRequiredLabel, RunAsNonRoot, LayerCountAcceptable, HasModifiedFiles and BasedOnUbi. That is the tool's verdict on the image, not Red Hat's answer to question 2.
 2. ⚠️ Does Red Hat accept Crossplane provider images as operands of a certified SCO operator? Ask our Red Hat partner contact; no public precedent found.
 3. SCO's Crossplane version: is it ≥ 1.20 for `rewriteImage`?
 4. Upjet providers are large (one image per family member). Measure build time and image count for one member before admitting a second.
@@ -48,5 +56,5 @@ So there is no "certified runtime image plus an uncertified xpkg". There is one 
 
 ## Consequences
 - \+ One factory for MTO operands and SCO providers.
-- − An xpkg adds a packaging step and a dependency-rewrite step on top of the container build.
+- − An xpkg adds package metadata to the image, and for a provider family a dependency-rewrite step, on top of the container build.
 - − Question 2, and the preflight result in question 1, can each invalidate the design. A first xpkg is built as a pull-request-only experiment before anything is promised.

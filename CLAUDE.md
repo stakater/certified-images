@@ -160,7 +160,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint |
 | Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
-| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities), becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke` |
+| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities), becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Functional | What the image does, not just that it starts. Optional, per image: `functional/test.sh` runs against the running image and its exit status decides. The same test runs wherever the pipeline has a cluster | `images/<name>/functional/test.sh`, run by `scripts/smoke-test.sh` |
 | Stack | Images that only work together are built from the same checkout and run with each other, not with upstream's builds of their peers | `stacks/<name>/images`, `stacks/<name>/test.sh`, run by `scripts/stack-test.sh`, `make stack STACK=<name>` |
 | End to end | A PR run goes prefetch → offline build → SBOM → CVE gate → preflight → publish rehearsal against a local registry; a separate job proves builds cannot reach the network | `build-certify.yaml`, `make test-hermetic` |
@@ -204,7 +204,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: upstream tag + commit, prefetch (and dropVendor), deviations, test command, Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor), deviations, test command, Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches, each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -219,10 +219,12 @@ scripts/prefetch.sh            Hermeto prefetch (the only networked build step)
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
+scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it); check-vex.sh checks exceptions
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security and asks it to serve
+scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
