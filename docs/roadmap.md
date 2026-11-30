@@ -123,12 +123,20 @@ promoted to Red Hat.*
   pod security as an approximation.
 - **State:** level 1 is done: every PR runs the smoke test on a local cluster
   under restricted pod security, and two broken fixtures prove it can fail.
-  Level 2 (a real OpenShift cluster, gating promotion) is not built.
+  Level 2 (a real OpenShift cluster, gating promotion) is written and has
+  not run: the pipeline is split into build, openshift and redhat jobs, and
+  the openshift job runs the staged digest on an OpenShift cluster
+  from a self-hosted runner (planning:
+  [p2b-level2-openshift](planning/p2b-level2-openshift.md), ADR-007 rev 3).
+  It waits on the cluster's owners for the test namespace and the runner's
+  own service account. ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.
-- **Open for level 2:** which OpenShift cluster, and who provides its
-  service-account credentials and a GHCR pull secret.
+- **Answered for level 2 (2026-11-30):** a new cluster, for the runners of
+  Stakater's public repositories only, which does not exist yet; the
+  credentials are the runner pod's own service account, with rights in one
+  namespace. No GHCR pull secret: a private staged image cannot be tested yet.
 - **Why this exists:** today nothing runs the image on OpenShift. The checks
   prove it starts with `--help` as an arbitrary UID in a plain container
   engine, and that it passes Red Hat's static checks. Neither proves it serves
@@ -382,7 +390,7 @@ mirror, so that showback works without internet access.*
 - A public page of the patch SLA per image.
 - Offer OpenCost's dependency bump upstream and record the PR link in `image.yaml` (ADR-002 rule 2).
 - Make the pipeline callable from another repository (ADR-006), then move Reloader's build to the Reloader repository.
-- Split the pipeline into build-and-stage, test-on-OpenShift, promote-to-Red-Hat, once the OpenShift runner exists (P.2b level 2).
+- OpenCost on OpenShift: its smoke fixtures need cluster-scoped RBAC and a fixed UID, which the level 2 namespace does not allow. Due when it gets a Partner Connect component.
 - Reloader Console (Partner Connect component `6af9ac3f8523cfd9714c7645`) and Reloader Gateway (`6af9ac54ad3a47dac910b90b`): components exist; their source repository and release tags are not yet known to this repo.
 - First external caller of the reusable workflow: template-operator-v2 (ADR-006).
 - Crossplane core (`images/crossplane`) is added as a `kind: container` image so providers have something certified to run on; first built by the pull request that adds it. Admission (a) checked 2026-11-27: Red Hat's catalog API lists no container repository named or described as Crossplane, from Red Hat or any partner; the only Crossplane entries are operator bundles from IBM (last bundle 2024) and the community (Upbound's `universal-crossplane`, Crossplane 1.5), neither a Red Hat image. ⚠️ The consuming product's name is not confirmed.

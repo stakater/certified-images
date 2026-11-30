@@ -1001,6 +1001,22 @@ expect_pass "workflows: every action is pinned by commit SHA with a version comm
   actions_pinned_by_sha "${WORKFLOW_FILES[@]}"
 expect_fail "workflows: an action used by tag is rejected" "actions/checkout@v6" \
   actions_pinned_by_sha "$FIX/bad/workflows/insecure.yaml"
+# ADR-007 rev 3: a self-hosted runner only runs an already staged digest on a
+# cluster. One job may use it, and Red Hat is not reached around that job.
+self_hosted_only_for_openshift() {
+  local hits
+  hits=$(grep -nE '^ +runs-on:.*self-hosted' .github/workflows/*.yaml)
+  [ "$(printf '%s\n' "$hits" | grep -c .)" = 1 ] || {
+    echo "expected exactly one self-hosted job, found: ${hits:-none}"
+    return 1
+  }
+  grep -B4 -E '^ +runs-on:.*self-hosted' .github/workflows/build-certify.yaml | grep -q '^  openshift:$'
+}
+expect_pass "workflows: only the openshift job runs on a self-hosted runner" self_hosted_only_for_openshift
+redhat_waits_for_openshift() {
+  grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, openshift\]'
+}
+expect_pass "workflows: the redhat job needs the openshift job, so a failed smoke test stops promotion" redhat_waits_for_openshift
 expect_fail "list-tags: success with output that is not a list of tags is an error" "could not list tags" \
   list_tags 0 'Error: something went wrong'
 
@@ -1273,6 +1289,7 @@ probes the declared path|path: "?/healthz
 passes the declared environment|name: "?LOG_LEVEL
 passes the declared arguments|^ +- serve$
 never restarts on its own, so a crash is visible|restartPolicy: Never
+is told its namespace, for $(POD_NAMESPACE) in arguments|fieldPath: metadata.namespace
 is marked as having no route to the internet|stakater.com/no-internet: "?true
 is given 30 seconds to stop when asked|terminationGracePeriodSeconds: 30
 CASES
@@ -1320,6 +1337,92 @@ rendered_omits_uid() {
 }
 expect_pass "smoke-test: on OpenShift the UID is left for the cluster to assign" rendered_omits_uid
 
+# ------------------------------------------- smoke-test.sh, fixed namespace
+# Level 2 runs in one namespace the cluster's owners created, with no right to
+# create, label or delete namespaces. A stub kubectl logs every call and plays
+# a cluster where the pod is admitted, Ready and serving.
+FN="$TMP/fixed-ns"
+mkdir -p "$FN/bin"
+cat >"$FN/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$KLOG"
+case "$*" in
+  *'type=="Ready"'*) printf True ;;
+  *'.status.phase'*) printf Running ;;
+  *restartCount*) printf 0 ;;
+  *'openshift\.io/scc'*) printf '%s' "${STUB_SCC:-}" ;;
+  *endpointslices*) echo 192.0.2.10 ;;
+  *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
+  *'apply -f -'*) cat >/dev/null ;;
+esac
+exit 0
+STUB
+chmod +x "$FN/bin/kubectl"
+# fixed_smoke <log> [VAR=value...]: run the smoke test against the stub
+fixed_smoke() {
+  local log=$1
+  shift
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$FIX/image-good"
+}
+fixed_ns_untouched() {
+  fixed_smoke "$FN/untouched.log" SMOKE_NAMESPACE=fixed >/dev/null 2>&1 || return 1
+  if grep -nE '(create|label|delete) namespace' "$FN/untouched.log"; then return 1; fi
+  grep -q -- '-n fixed apply -f -' "$FN/untouched.log"
+}
+expect_pass "smoke-test: in a fixed namespace, no namespace is created, labelled or deleted, and the pod goes there" fixed_ns_untouched
+fixed_ns_emptied() {
+  fixed_smoke "$FN/emptied.log" SMOKE_NAMESPACE=fixed >/dev/null 2>&1 || return 1
+  [ "$(grep -c -- '-n fixed delete all --all' "$FN/emptied.log")" -ge 2 ] || return 1
+  grep -q -- '-n fixed delete configmap/left-over' "$FN/emptied.log" || return 1
+  ! grep -qE 'delete .*configmap/(kube-root-ca.crt|openshift-service-ca.crt)' "$FN/emptied.log"
+}
+expect_pass "smoke-test: a fixed namespace is emptied before and after, sparing the cluster's own ConfigMaps" fixed_ns_emptied
+expect_fail "smoke-test: a pod admitted under another SCC than required fails" "anyuid.*restricted-v2|restricted-v2.*anyuid" \
+  fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
+expect_pass "smoke-test: a pod admitted under the required SCC passes" \
+  fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+
+# ------------------------------------------------------ smoke-openshift.sh
+# Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh in the
+# fixed namespace, with the UID left to the cluster and restricted-v2 required.
+# A stub engine stands in for docker; a stub smoke test records what it gets.
+SO="$TMP/smoke-openshift"
+mkdir -p "$SO"
+cat >"$SO/engine" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$SO_LOG"
+case "$1" in
+  create) echo stub-container ;;
+  cp) printf '#!/bin/sh\necho stub kubectl\n' >"$3" ;;
+esac
+exit 0
+STUB
+cat >"$SO/smoke-test" <<'STUB'
+#!/usr/bin/env bash
+{
+  echo "args=$*"
+  echo "SMOKE_NAMESPACE=$SMOKE_NAMESPACE"
+  echo "SMOKE_RUN_AS_USER=[${SMOKE_RUN_AS_USER-unset}]"
+  echo "SMOKE_REQUIRE_SCC=$SMOKE_REQUIRE_SCC"
+  echo "kubectl=$(command -v kubectl)"
+} >>"$SO_LOG"
+STUB
+chmod +x "$SO/engine" "$SO/smoke-test"
+smoke_openshift_contract() {
+  local log="$SO/run.log"
+  : >"$log"
+  SO_LOG=$log ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test" \
+    scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 || return 1
+  grep -q "^create $KUBECTL_IMAGE" "$log" &&
+    grep -q '^args=registry.example/img@sha256:abc tests/fixtures/image-good$' "$log" &&
+    grep -q '^SMOKE_NAMESPACE=certified-images-smoke$' "$log" &&
+    grep -q '^SMOKE_RUN_AS_USER=\[\]$' "$log" &&
+    grep -q '^SMOKE_REQUIRE_SCC=restricted-v2$' "$log" &&
+    ! grep -q "^kubectl=$" "$log"
+}
+KUBECTL_IMAGE=$(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-)
+expect_pass "smoke-openshift: kubectl from the pinned image, the fixed namespace, UID from the cluster, restricted-v2 required" smoke_openshift_contract
 # ------------------------------------------------- re-scan and automatic fix
 RS="$FIX/rescan"
 RT="$TMP/rescan"
