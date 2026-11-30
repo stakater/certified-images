@@ -14,7 +14,14 @@
 #                  with the component's registry key, sign, attest, submit.
 #               See docs/red-hat-distribution.md.
 #
-# One job on purpose: the image that was tested is the image that is pushed.
+# Three jobs:
+#   build      builds, tests and, with publish=true, stages to GHCR. One job on
+#              purpose: the image that was tested is the image that is pushed.
+#   openshift  runs that staged digest on a real OpenShift cluster (story P.2b
+#              level 2). Only for an image that goes to Red Hat.
+#   redhat     stage 2 above. Does not run unless `openshift` passed.
+# The last two work on the digest `build` pushed, and on nothing else.
+#
 # Every step is a script or make target, so `make image IMAGE=<name>` runs the
 # build half on a laptop (ADR-007).
 #
@@ -53,6 +60,16 @@ jobs:
       cancel-in-progress: false
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
+    # What the later jobs need to know. None of it is secret.
+    outputs:
+      redhat: ${{ steps.mode.outputs.redhat }}
+      ref: ${{ steps.stage.outputs.ref }}
+      tag: ${{ steps.release.outputs.tag }}
+      component_id: ${{ steps.plan.outputs.component_id }}
+      repository: ${{ steps.plan.outputs.repository }}
+      staging_repository: ${{ steps.plan.outputs.staging_repository }}
+      staging_visibility: ${{ steps.plan.outputs.staging_visibility }}
+      evidence: ${{ steps.evidence.outputs.name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -239,6 +256,97 @@ jobs:
             echo "Not certified by this step. Customer-facing manifests reference Red Hat's registry."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # ----------------------------------------------------------- evidence
+      - name: Evidence file name
+        id: evidence
+        if: ${{ !cancelled() }}
+        run: |
+          # Files written by the tool containers belong to root; make them readable.
+          sudo chown -R "$(id -u):$(id -g)" .ctx 2>/dev/null || true
+          echo "name=evidence-$(basename "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.evidence.outputs.name }}
+          path: .ctx/*/evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ------------------------------------------------- level 2: OpenShift
+  # Runs the staged digest on a real OpenShift cluster, under restricted-v2,
+  # before Red Hat is asked to certify it (story P.2b). The only job on a
+  # self-hosted runner: it never builds, pushes or signs, and it holds no
+  # publishing credential (ADR-007 rev 3).
+  openshift:
+    name: on OpenShift
+    needs: build
+    if: ${{ needs.build.outputs.redhat == 'true' }}
+    runs-on: [self-hosted, openshift-smoke]
+    timeout-minutes: 20
+    # Every run tests in the same namespace, so one at a time.
+    concurrency:
+      group: openshift-smoke
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      IMAGE_DIR: ${{ inputs.image-dir }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Smoke test on OpenShift
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+        run: make smoke-openshift REF="$REF" IMAGE_DIR="$IMAGE_DIR"
+
+      - name: Summary (OpenShift)
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+        run: |
+          {
+            echo "### $IMAGE_DIR passed the smoke test on OpenShift"
+            echo
+            echo "Admitted under \`restricted-v2\`, became Ready and served: \`$REF\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Not reached unless the image passed on OpenShift: a failed or skipped
+  # `openshift` job skips this one.
+  redhat:
+    name: to Red Hat
+    needs: [build, openshift]
+    if: ${{ needs.build.outputs.redhat == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE_DIR: ${{ inputs.image-dir }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # The SBOMs the build job made; attested again on a Red Hat-hosted image.
+      - name: Evidence from the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.evidence }}
+          path: .ctx
+
+      # The staged image is read from GHCR: by preflight, or by the copy.
+      - name: Log in to GHCR (staging)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
       # ---------------------------------------------- stage 2: Red Hat
       # Outward-facing: submits for certification, and for a Red Hat-hosted
       # component also publishes to Red Hat's registry.
@@ -247,10 +355,9 @@ jobs:
       # there and never guesses which registry to publish to.
       - name: How Red Hat distributes this component
         id: rhmode
-        if: ${{ steps.mode.outputs.redhat == 'true' }}
         env:
           RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          COMPONENT_ID: ${{ steps.plan.outputs.component_id }}
+          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: scripts/rh-component-info.sh "$COMPONENT_ID" | tee -a "$GITHUB_OUTPUT"
 
       # ---- setup B: Red Hat lists it under its own address, we host it on GHCR.
@@ -260,10 +367,10 @@ jobs:
         env:
           # One Partner Connect API key for every component (ADR-002 rule 5).
           PFLT_PYXIS_API_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          STAGING: ${{ steps.plan.outputs.staging_repository }}
-          VISIBILITY: ${{ steps.plan.outputs.staging_visibility }}
-          TAG: ${{ steps.release.outputs.tag }}
-          COMPONENT_ID: ${{ steps.plan.outputs.component_id }}
+          STAGING: ${{ needs.build.outputs.staging_repository }}
+          VISIBILITY: ${{ needs.build.outputs.staging_visibility }}
+          TAG: ${{ needs.build.outputs.tag }}
+          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: |
           if [ "$VISIBILITY" != "public" ]; then
             echo "::warning title=Private image, Red Hat-listed::$STAGING is private. Red Hat serves customers from it, so Red Hat needs a read-only credential for it in Partner Connect (docs/red-hat-distribution.md)."
@@ -274,9 +381,9 @@ jobs:
       - name: Summary (Red Hat, listed from GHCR)
         if: ${{ steps.rhmode.outputs.hosted == 'false' }}
         env:
-          STAGED: ${{ steps.stage.outputs.ref }}
+          STAGED: ${{ needs.build.outputs.ref }}
           PULL: ${{ steps.rhmode.outputs.pull_repository }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           {
             echo "### $IMAGE_DIR submitted to Red Hat as \`$TAG\`"
@@ -296,7 +403,7 @@ jobs:
         if: ${{ steps.rhmode.outputs.hosted == 'true' }}
         env:
           RH_REGISTRY_KEYS: ${{ secrets.RH_REGISTRY_KEYS }}
-          COMPONENT_ID: ${{ steps.plan.outputs.component_id }}
+          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: |
           rc=0
           scripts/rh-registry-login.sh "$COMPONENT_ID" "$(basename "$IMAGE_DIR")" || rc=$?
@@ -317,9 +424,9 @@ jobs:
         id: redhat
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
         env:
-          STAGED: ${{ steps.stage.outputs.ref }}
-          REPOSITORY: ${{ steps.plan.outputs.repository }}
-          TAG: ${{ steps.release.outputs.tag }}
+          STAGED: ${{ needs.build.outputs.ref }}
+          REPOSITORY: ${{ needs.build.outputs.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           scripts/assert-tag-free.sh "$REPOSITORY" "$TAG"
           # Copy by digest: what was staged and tested is what gets certified.
@@ -342,7 +449,7 @@ jobs:
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ steps.plan.outputs.repository }}
+          subject-name: ${{ needs.build.outputs.repository }}
           subject-digest: ${{ steps.redhat.outputs.digest }}
           push-to-registry: true
 
@@ -351,16 +458,16 @@ jobs:
         env:
           # One Partner Connect API key for every component (ADR-002 rule 5).
           PFLT_PYXIS_API_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          REPOSITORY: ${{ steps.plan.outputs.repository }}
-          TAG: ${{ steps.release.outputs.tag }}
-          COMPONENT_ID: ${{ steps.plan.outputs.component_id }}
+          REPOSITORY: ${{ needs.build.outputs.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: scripts/preflight-submit.sh "$REPOSITORY:$TAG" "$COMPONENT_ID"
 
       - name: Summary (Red Hat)
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
         env:
           REF: ${{ steps.redhat.outputs.ref }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           {
             echo "### $IMAGE_DIR published to Red Hat as \`$TAG\`"
@@ -377,14 +484,14 @@ jobs:
         run: |
           # Files written by the tool containers belong to root; make them readable.
           sudo chown -R "$(id -u):$(id -g)" .ctx 2>/dev/null || true
-          echo "name=evidence-$(basename "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+          echo "name=evidence-$(basename "$IMAGE_DIR")-redhat" >> "$GITHUB_OUTPUT"
 
       - name: Upload evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.evidence.outputs.name }}
-          path: .ctx/*/evidence/
+          path: .ctx/*/evidence/preflight-submit/
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 14

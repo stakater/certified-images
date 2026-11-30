@@ -29,8 +29,11 @@
 # TEST_IMAGE and TEST_TIMEOUT set.
 #
 # The cluster is whatever kubectl points at: a local kind cluster for pull
-# requests (scripts/smoke-kind.sh), an OpenShift cluster later. On kind this
-# approximates OpenShift; it is not OpenShift.
+# requests (scripts/smoke-kind.sh), or OpenShift for a staged image
+# (scripts/smoke-openshift.sh). On kind this approximates OpenShift; it is not
+# OpenShift.
+#
+# Every pod is given POD_NAMESPACE, so smoke.args may say $(POD_NAMESPACE).
 #
 # image.yaml's smoke block: port and path (required); env, args, files and
 # writable (optional). writable lists paths that get an empty volume each. files maps an absolute path to its content, for an image that
@@ -39,6 +42,10 @@
 # SMOKE_RUN_AS_USER  UID to run as (default 1000680000). Set it empty on
 #                    OpenShift, where the cluster assigns the UID.
 # SMOKE_TIMEOUT      seconds to wait for Ready (default 120)
+# SMOKE_NAMESPACE    run in this existing namespace instead of a new one. It is
+#                    not created, labelled or deleted; it is emptied before and
+#                    after the test. Extras must then be namespaced.
+# SMOKE_REQUIRE_SCC  fail unless OpenShift admitted the pod under this SCC
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -159,7 +166,10 @@ render() {
             image: $ref,
             imagePullPolicy: "IfNotPresent",
             args: (.smoke.args // []),
-            env: ((.smoke.env // {}) | to_entries | map({ name: .key, value: (.value | tostring) })),
+            env: (
+              [ { name: "POD_NAMESPACE", valueFrom: { fieldRef: { fieldPath: "metadata.namespace" } } } ]
+              + ((.smoke.env // {}) | to_entries | map({ name: .key, value: (.value | tostring) }))
+            ),
             ports: [ { containerPort: $port } ],
             securityContext: {
               allowPrivilegeEscalation: false,
@@ -196,7 +206,8 @@ command -v kubectl >/dev/null || {
   echo "smoke-test: kubectl is required" >&2
   exit 1
 }
-NS="smoke-$NAME-$(date +%s)"
+FIXED_NS=${SMOKE_NAMESPACE:-}
+NS=${FIXED_NS:-smoke-$NAME-$(date +%s)}
 EXTRAS=$(mktemp -d)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # Where the image's pinned upstream source is, if the build left it there. A
@@ -210,6 +221,17 @@ test_env() { # runs a script of the image with what it may know
     TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" \
     TEST_NO_INTERNET_INIT="$(no_internet_init)" "$@"
 }
+# A fixed namespace outlives the test: remove what a run leaves in it, except
+# the ConfigMaps the cluster manages there. RoleBindings this test did not
+# create, such as the one that lets it run here, are left alone.
+empty_namespace() { # <wait: true|false>
+  local cm
+  kubectl -n "$NS" delete all --all --ignore-not-found --wait="$1" --timeout=90s >/dev/null 2>&1 || true
+  for cm in $(kubectl -n "$NS" get configmaps -o name 2>/dev/null); do
+    case "$cm" in configmap/kube-root-ca.crt | configmap/openshift-service-ca.crt) continue ;; esac
+    kubectl -n "$NS" delete "$cm" --ignore-not-found >/dev/null 2>&1 || true
+  done
+}
 cleanup() {
   # What the image's own deploy script created outside the namespace.
   if [ -x "$CLEANUP" ]; then
@@ -219,7 +241,11 @@ cleanup() {
   if [ -n "$(ls -A "$EXTRAS" 2>/dev/null)" ]; then
     kubectl -n "$NS" delete -f "$EXTRAS/" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   fi
-  kubectl delete namespace "$NS" --wait=false >/dev/null 2>&1 || true
+  if [ -n "$FIXED_NS" ]; then
+    empty_namespace false
+  else
+    kubectl delete namespace "$NS" --wait=false >/dev/null 2>&1 || true
+  fi
   rm -rf "$EXTRAS"
 }
 trap cleanup EXIT
@@ -244,19 +270,26 @@ fail() {
   exit 1
 }
 
-kubectl create namespace "$NS" >/dev/null
-kubectl label namespace "$NS" --overwrite \
-  pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest >/dev/null
-# A new namespace gets its default service account a moment later, and a pod
-# created before that is refused ("serviceaccount default not found": seen in
-# CI on 2026-11-29). Wait for it, so that refusal is never mistaken for one
-# by pod security.
-sa_deadline=$(($(date +%s) + 60))
-until kubectl -n "$NS" get serviceaccount default >/dev/null 2>&1; do
-  [ "$(date +%s)" -lt "$sa_deadline" ] || fail "the namespace did not get its default service account within 60s"
-  sleep 1
-done
-echo "ok   - namespace $NS enforces restricted pod security"
+if [ -n "$FIXED_NS" ]; then
+  # Whoever created it set its pod security; on OpenShift the SCC check below
+  # is what proves the restriction.
+  empty_namespace true
+  echo "ok   - using namespace $NS, emptied first (not created or deleted by this test)"
+else
+  kubectl create namespace "$NS" >/dev/null
+  kubectl label namespace "$NS" --overwrite \
+    pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest >/dev/null
+  # A new namespace gets its default service account a moment later, and a pod
+  # created before that is refused ("serviceaccount default not found": seen in
+  # CI on 2026-11-29). Wait for it, so that refusal is never mistaken for one
+  # by pod security.
+  sa_deadline=$(($(date +%s) + 60))
+  until kubectl -n "$NS" get serviceaccount default >/dev/null 2>&1; do
+    [ "$(date +%s)" -lt "$sa_deadline" ] || fail "the namespace did not get its default service account within 60s"
+    sleep 1
+  done
+  echo "ok   - namespace $NS enforces restricted pod security"
+fi
 
 # No route to the internet for the image under test. A policy takes a moment
 # to apply to a new pod, and an image that fetches something in its first
@@ -281,7 +314,8 @@ if [ "${#extras[@]}" -gt 0 ]; then
   for f in "${extras[@]}"; do
     sed "s/__NAMESPACE__/$NS/g" "$f" >"$EXTRAS/$(basename "$f")"
   done
-  kubectl -n "$NS" apply -f "$EXTRAS/" >/dev/null || fail "could not apply the extra manifests in $DIR/smoke/"
+  kubectl -n "$NS" apply -f "$EXTRAS/" >/dev/null ||
+    fail "could not apply the extra manifests in $DIR/smoke/${FIXED_NS:+ (in a fixed namespace they must be namespaced: no ClusterRole, ClusterRoleBinding or Namespace)}"
   # Wait for any dependency the extras deploy, so the image under test is not
   # failed for starting before it.
   if [ -n "$(kubectl -n "$NS" get deployments -o name 2>/dev/null)" ]; then
@@ -302,6 +336,14 @@ else
     fail "the cluster rejected the pod (pod security or admission)"
   fi
   echo "ok   - pod admitted under restricted pod security"
+
+  # On OpenShift the SCC that admitted the pod is recorded on it. A pod that
+  # slipped in under a looser one has not proven anything.
+  if [ -n "${SMOKE_REQUIRE_SCC:-}" ]; then
+    scc=$(kubectl -n "$NS" get pod smoke -o jsonpath='{.metadata.annotations.openshift\.io/scc}' 2>/dev/null || true)
+    [ "$scc" = "$SMOKE_REQUIRE_SCC" ] || fail "the pod was admitted under SCC '${scc:-none}', not $SMOKE_REQUIRE_SCC"
+    echo "ok   - admitted under the $scc SCC"
+  fi
 
   # Poll, so a container that exits is reported at once and not after the timeout.
   deadline=$(($(date +%s) + TIMEOUT))

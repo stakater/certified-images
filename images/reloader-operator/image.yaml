@@ -47,6 +47,10 @@ test:
 smoke:
   port: 8080
   path: /readyz
+  # Scoped mode, as the chart's watchGlobally=false: watch only the test
+  # namespace, so the test needs no ClusterRole (smoke/rbac.yaml). Required on
+  # OpenShift, where the test may not create cluster-scoped objects.
+  args: ["--namespaces=$(POD_NAMESPACE)"]
 
 redhat:
   # Partner Connect container component "Reloader Operator Container".

@@ -1,41 +1,44 @@
 # Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
 #
 # Reloader watches ConfigMaps and Secrets and patches the workloads that use
-# them, so it cannot start without API access. This grants the test pod's
-# service account what Reloader's own chart grants. __NAMESPACE__ is replaced
-# with the throwaway test namespace, and everything here is deleted afterwards.
+# them, so it cannot start without API access. The test runs it in scoped mode
+# (--namespaces, see image.yaml), so these are the namespaced rules Reloader's
+# own chart grants in that mode ("reloader-namespaced-rules" and
+# "reloader-release-rules" at the pinned commit), and no ClusterRole.
+# __NAMESPACE__ is replaced with the test namespace; everything here is deleted
+# afterwards.
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
-  name: smoke-reloader-__NAMESPACE__
+  name: smoke-reloader
 rules:
   - apiGroups: [""]
     resources: [secrets, configmaps]
-    verbs: [list, get, watch]
-  - apiGroups: [""]
-    resources: [namespaces]
     verbs: [list, get, watch]
   - apiGroups: [apps]
     resources: [deployments, daemonsets, statefulsets]
     verbs: [list, get, watch, update, patch]
   - apiGroups: [batch]
     resources: [cronjobs]
-    verbs: [list, get, watch]
+    verbs: [list, get, watch, update, patch]
+  - apiGroups: [batch]
+    resources: [cronjobs/finalizers]
+    verbs: [update]
   - apiGroups: [batch]
     resources: [jobs]
     verbs: [create, delete, list, get, watch]
-  - apiGroups: [""]
+  - apiGroups: ["", events.k8s.io]
     resources: [events]
-    verbs: [create, patch]
+    verbs: [create, patch, update, list, get, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+kind: RoleBinding
 metadata:
-  name: smoke-reloader-__NAMESPACE__
+  name: smoke-reloader
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: smoke-reloader-__NAMESPACE__
+  kind: Role
+  name: smoke-reloader
 subjects:
   - kind: ServiceAccount
     name: default
@@ -49,7 +52,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [configmaps]
-    verbs: [list, get, watch, create, update]
+    verbs: [list, get, watch, create, update, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
