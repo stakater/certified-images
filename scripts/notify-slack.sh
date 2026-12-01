@@ -11,7 +11,7 @@
 # whether that matters; for a publish it must not fail the release.
 set -euo pipefail
 
-SITE=${NOTIFY_SITE:-https://stakater.github.io/certified-images}
+SITE=${NOTIFY_SITE:-https://stakater.github.io/hardened-images}
 print=false
 if [ "${1:-}" = "--print" ]; then
   print=true

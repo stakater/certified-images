@@ -1,6 +1,6 @@
 ---
 name: fix-cve
-description: Resolve a vulnerability reported for a certified-images image by the CVE gate (trivy) or the scheduled re-scan. Use when a build fails the CVE gate, when asked to fix or triage a CVE in an image, or when a VEX exception is about to expire.
+description: Resolve a vulnerability reported for a hardened-images image by the CVE gate (trivy) or the scheduled re-scan. Use when a build fails the CVE gate, when asked to fix or triage a CVE in an image, or when a VEX exception is about to expire.
 ---
 
 # Fix a vulnerability in an image

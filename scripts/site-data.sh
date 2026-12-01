@@ -37,12 +37,17 @@ IMAGES=${SITE_IMAGES_DIR:-$ROOT/images}
 STACKS=${SITE_STACKS_DIR:-$ROOT/stacks}
 EXTERNAL=${SITE_EXTERNAL:-$ROOT/site/external.json}
 PREFIX=${SITE_REGISTRY_PREFIX:-ghcr.io/stakater/ubi}
-REPO=${SITE_REPO:-stakater/certified-images}
+REPO=${SITE_REPO:-stakater/hardened-images}
 SIGNER="$REPO/.github/workflows/build-certify.yaml"
+# The repository was called stakater/certified-images until 2026-12-01. Every
+# release signed before then names that repository in its signature, and is
+# never signed again (a release is never changed), so both names are accepted.
+OLD_REPO=${SITE_OLD_REPO:-stakater/certified-images}
+OLD_SIGNER="$OLD_REPO/.github/workflows/build-certify.yaml"
 PLACEHOLDER=TODO-PARTNER-CONNECT-COMPONENT-ID
 MAX_RELEASES=${SITE_MAX_RELEASES:-12}
 # Who must have signed: this repository's pipeline, on main.
-SIGNER_RE="^https://github.com/$REPO/\\.github/workflows/build-certify\\.yaml@refs/heads/main\$"
+SIGNER_RE="^https://github.com/($REPO|$OLD_REPO)/\\.github/workflows/build-certify\\.yaml@refs/heads/main\$"
 ISSUER=https://token.actions.githubusercontent.com
 TRIVY_CACHE=${SITE_TRIVY_CACHE:-$ROOT/.ctx/.site-trivy-cache}
 GRYPE_CACHE=${SITE_GRYPE_CACHE:-$ROOT/.ctx/.site-grype-cache}
@@ -125,7 +130,8 @@ releases() {
     [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || die "could not read the digest of $repo:$tag"
     prov=unknown
     if [ "$have_gh" = true ]; then
-      if gh attestation verify "oci://$repo@$digest" --repo "$REPO" --signer-workflow "$SIGNER" >/dev/null 2>&1; then
+      if gh attestation verify "oci://$repo@$digest" --repo "$REPO" --signer-workflow "$SIGNER" >/dev/null 2>&1 ||
+        gh attestation verify "oci://$repo@$digest" --repo "$OLD_REPO" --signer-workflow "$OLD_SIGNER" >/dev/null 2>&1; then
         prov=verified
       else
         prov=none

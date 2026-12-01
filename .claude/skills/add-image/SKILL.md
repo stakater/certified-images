@@ -1,6 +1,6 @@
 ---
 name: add-image
-description: Add a new upstream open-source project to the certified-images factory. Use when asked to add, admit, onboard or scaffold an image, or to certify a new upstream component. Takes the image name, the upstream GitHub owner/repo and a release tag.
+description: Add a new upstream open-source project to the hardened-images factory. Use when asked to add, admit, onboard or scaffold an image, or to certify a new upstream component. Takes the image name, the upstream GitHub owner/repo and a release tag.
 ---
 
 # Add an image to the factory

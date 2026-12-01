@@ -1,7 +1,7 @@
 # ADR-009: Image labels
 
 - **Status:** Proposed (accepted when its PR merges, per ADR-001)
-- **Date:** 2026-11-26
+- **Date:** 2026-11-26. Edited 2026-12-01, before acceptance, for the repository's new name (`stakater/hardened-images`; the old URLs redirect).
 - **References:** OCI image-spec pre-defined annotations ✅; Red Hat preflight `HasRequiredLabel` and `HasNoProhibitedLabels` (source read ✅); the labels on Red Hat's own images (`ubi9/go-toolset`, inspected ✅) and on Chainguard's (`cgr.dev/chainguard/static`, inspected ✅). See `docs/references.md` §9.
 
 ## Context
@@ -34,11 +34,11 @@ Every image sets the labels below. `scripts/check-labels.sh` enforces them on th
 ### 2. What built it: this repository
 | Label | Value |
 |---|---|
-| `org.opencontainers.image.source` | `https://github.com/stakater/certified-images` |
+| `org.opencontainers.image.source` | `https://github.com/stakater/hardened-images` |
 | `org.opencontainers.image.revision`, `vcs-ref` | the commit of **this repository** that built the image |
 | `vcs-type` | `git` |
 | `org.opencontainers.image.created`, `build-date` | when the image was built, RFC 3339 |
-| `org.opencontainers.image.url`, `url` | `https://github.com/stakater/certified-images/tree/main/images/<name>` |
+| `org.opencontainers.image.url`, `url` | `https://github.com/stakater/hardened-images/tree/main/images/<name>` |
 
 `source` and `revision` are a pair: the revision is a commit in the source repository. Red Hat's images set `revision` equal to `vcs-ref` for the same reason.
 

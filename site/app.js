@@ -4,13 +4,13 @@
 "use strict";
 
 const PRODUCTS = { "multi-tenant-operator": "MTO", "stakater-cloud-orchestrator": "SCO", "reloader-enterprise": "Reloader", reloader: "Reloader" };
-const SIGNER = "stakater/certified-images/.github/workflows/build-certify.yaml";
+const SIGNER = "stakater/hardened-images/.github/workflows/build-certify.yaml";
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 // Licences that let anyone use, change and ship the software as long as the
 // licence file and credits are kept. Anything else carries a duty to share
 // source and was approved by a person (docs/licences-tldr.md).
 const PERMISSIVE = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "PostgreSQL"];
-const LICENCE_GUIDE = "https://github.com/stakater/certified-images/blob/main/docs/licences-tldr.md";
+const LICENCE_GUIDE = "https://github.com/stakater/hardened-images/blob/main/docs/licences-tldr.md";
 const MAX_ROWS = 300;
 
 function el(tag, attrs, ...children) {
@@ -336,12 +336,16 @@ function verifyTab(image, details, rel, ref) {
       para("You do not have to take this page's word. cosign 3 or newer is needed; cosign 2 reports no signature for these images."),
       el("pre", {}, [
         "REF=" + ref,
-        "ID='^https://github.com/stakater/certified-images/\\.github/workflows/build-certify\\.yaml@refs/heads/main$'",
+        "# The repository was called certified-images until 2026-12-01; older releases carry that name.",
+        "ID='^https://github.com/stakater/(hardened|certified)-images/\\.github/workflows/build-certify\\.yaml@refs/heads/main$'",
         "ISSUER=https://token.actions.githubusercontent.com",
         "",
         "cosign verify \"$REF\" --certificate-identity-regexp \"$ID\" --certificate-oidc-issuer \"$ISSUER\"",
         "cosign verify-attestation --type spdxjson \"$REF\" --certificate-identity-regexp \"$ID\" --certificate-oidc-issuer \"$ISSUER\"",
-        "gh attestation verify \"oci://$REF\" --repo stakater/certified-images \\",
+        "# What was tested (releases published since 2026-11-29):",
+        "cosign verify-attestation --type https://in-toto.io/attestation/test-result/v0.1 \"$REF\" --certificate-identity-regexp \"$ID\" --certificate-oidc-issuer \"$ISSUER\"",
+        "# Build provenance. For a release signed before 2026-12-01, use certified-images in both places:",
+        "gh attestation verify \"oci://$REF\" --repo stakater/hardened-images \\",
         "  --signer-workflow " + SIGNER,
       ].join("\n")),
     ] : null)];

@@ -1,6 +1,6 @@
 # ADR-002: Certified UBI rebuilds of upstream OSS (umbrella)
 
-- **Status:** Accepted (pilot: OpenCost). Revision 13, 2026-11-28 (rule 1: Red Hat's hardened images can be assessed after all, with grype). Earlier revisions are in `archive/`.
+- **Status:** Accepted (pilot: OpenCost). Revision 14, 2026-12-01 (the repository is renamed `stakater/hardened-images`: only images Red Hat lists are certified, and the old name said otherwise; signatures made before then name the old repository and stay valid). Revision 13, 2026-11-28: rule 1, Red Hat's hardened images can be assessed after all, with grype. Earlier revisions are in `archive/`.
 - **Owner:** Rasheed Amir (Stakater), who is also interim factory owner until a factory team is named.
 - **References:** Iron Bank, OpenShift ART, Konflux, Chainguard (see `docs/references.md`).
 
@@ -12,7 +12,7 @@ Stakater products deploy upstream OSS (OpenCost, Dex, Crossplane providers, …)
 MTO needs this now. SCO needs it for many Crossplane providers and functions. Reloader Enterprise will need it later.
 
 ## Decision
-One repository, `stakater/certified-images`, with one pipeline that rebuilds admitted upstreams **from source** on Red Hat UBI, certifies them in Partner Connect, and publishes them with SBOM, signatures and provenance.
+One repository, `stakater/hardened-images` (called `stakater/certified-images` until 2026-12-01), with one pipeline that rebuilds admitted upstreams **from source** on Red Hat UBI, certifies them in Partner Connect, and publishes them with SBOM, signatures and provenance.
 
 **Where an image lives, and where customers pull it from.** Every build that passes the checks is pushed to our registry, `ghcr.io/stakater/ubi/<name>`, signed and attested there. Customers pull certified images from Red Hat's address, `registry.connect.redhat.com/stakater/<name>`. How the image gets from one to the other depends on how its Partner Connect component was created (`docs/red-hat-distribution.md`):
 

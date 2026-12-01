@@ -82,7 +82,7 @@ to a customer references them.
 
 ## 2. Enable Renovate
 
-Install the Renovate GitHub app on `stakater/certified-images`.
+Install the Renovate GitHub app on `stakater/hardened-images`.
 
 Then read its first "Dependency Dashboard" issue and check that it lists:
 
@@ -246,7 +246,7 @@ GitHub → Actions → `pyxis-probe` → Run workflow → the image name.
 
 ### Where they go
 
-GitHub → `stakater/certified-images` → Settings → Secrets and variables →
+GitHub → `stakater/hardened-images` → Settings → Secrets and variables →
 Actions → **Repository secrets** → New repository secret. Not environment
 secrets, not Dependabot secrets, not variables.
 
@@ -254,14 +254,14 @@ Or from a terminal. Each command prompts for the value, so it never appears in
 your shell history:
 
 ```
-gh secret set RH_PYXIS_TOKEN   --repo stakater/certified-images
-gh secret set RH_REGISTRY_KEYS --repo stakater/certified-images
+gh secret set RH_PYXIS_TOKEN   --repo stakater/hardened-images
+gh secret set RH_REGISTRY_KEYS --repo stakater/hardened-images
 ```
 
 Check they exist (this lists names only):
 
 ```
-gh secret list --repo stakater/certified-images
+gh secret list --repo stakater/hardened-images
 ```
 
 ## 7. Set the component ID and merge
@@ -332,7 +332,7 @@ Renovate opens a pull request labelled `upstream-bump`. With the GitHub app for
 Slack installed, in the channel:
 
 ```
-/github subscribe stakater/certified-images pulls +label:"upstream-bump"
+/github subscribe stakater/hardened-images pulls +label:"upstream-bump"
 ```
 
 ⚠️ Renovate has not opened a pull request on this repository yet (step 2).
