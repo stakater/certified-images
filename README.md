@@ -1,6 +1,20 @@
-# certified-images
+# hardened-images
 
-Stakater builds of upstream OSS, rebuilt from source on Red Hat UBI, certified for OpenShift, and shipped with SBOM, signatures and provenance. Used by Stakater products (MTO, SCO, Reloader Enterprise) so they install in **air-gapped** clusters and meet Red Hat's operand certification rule.
+Hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. Some are also certified by Red Hat; the Status table says which, and no other is called certified.
+
+## What "hardened" means here
+
+"Hardened" has no standard definition, so this is ours. Every image published from this repository:
+
+- is **rebuilt from source** at a pinned upstream commit, with the network off during the build, on a digest-pinned Red Hat UBI base (ADR-003, ADR-004);
+- has **no fixable critical or high vulnerability** according to two scanners, trivy and grype, or a dated, reviewed exception (ADR-008);
+- **runs as a non-root, arbitrary user** with a read-only root filesystem, no capabilities and no route to the internet, and passes its smoke test that way under restricted pod security (on kind; not yet on OpenShift);
+- passes **checks applied to every image**: a numeric user, a safe `PATH`, no password hashes, no setuid files beyond the base image's, nothing left behind by the build, the pinned version, a clean stop when asked (ADR-010);
+- **does its job**: a functional test of what it is for, with a control, or a dated waiver that runs out within 30 days (ADR-010);
+- is **tested again every day as published**, and scanned again every day;
+- is **signed**, with two SBOMs, build provenance and a signed list of the tests it passed attached.
+
+The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most are not yet.
 
 **We build on existing, proven implementations rather than inventing our own:** Iron Bank, OpenShift ART, Konflux/Hermeto, Chainguard, Crossplane packaging. See [docs/references.md](docs/references.md).
 
@@ -36,7 +50,7 @@ Stakater builds of upstream OSS, rebuilt from source on Red Hat UBI, certified f
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
 
-**Catalogue site:** https://stakater.github.io/certified-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan.
+**Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan.
 
 **Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-11-29: 19 of 21 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
@@ -404,13 +418,16 @@ Run from outside CI on 2026-11-28 for the seven images published that week: sign
 
 ```
 REF=<registry>/<repository>@sha256:<digest>   # staging: ghcr.io/stakater/ubi/<name>@sha256:...  (log in first if the image's staging is private)
-ID='^https://github.com/stakater/certified-images/\.github/workflows/build-certify\.yaml@refs/heads/main$'
+# The repository was called certified-images until 2026-12-01; releases signed
+# before then carry that name, so both are accepted.
+ID='^https://github.com/stakater/(hardened|certified)-images/\.github/workflows/build-certify\.yaml@refs/heads/main$'
 ISSUER=https://token.actions.githubusercontent.com
 
 cosign verify "$REF" --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
 cosign verify-attestation --type spdxjson "$REF" --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
-gh attestation verify "oci://$REF" --repo stakater/certified-images \
-  --signer-workflow stakater/certified-images/.github/workflows/build-certify.yaml
+# For a release signed before 2026-12-01, use certified-images in both places.
+gh attestation verify "oci://$REF" --repo stakater/hardened-images \
+  --signer-workflow stakater/hardened-images/.github/workflows/build-certify.yaml
 ```
 
 Open questions this run answers (ADR-008): whether the signature and attestations are reachable from Red Hat's public registry, and what provenance level we can claim (ADR-007).

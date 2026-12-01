@@ -15,7 +15,7 @@ set -euo pipefail
 
 LABELS=${1:?usage: check-labels.sh <labels.json> <image.json>}
 IMAGE=${2:?usage: check-labels.sh <labels.json> <image.json>}
-SOURCE_REPO=${SOURCE_REPO:-https://github.com/stakater/certified-images}
+SOURCE_REPO=${SOURCE_REPO:-https://github.com/stakater/hardened-images}
 
 problems=$(jq -r -n --slurpfile l "$LABELS" --slurpfile i "$IMAGE" \
   --arg source "$SOURCE_REPO" --arg release "${EXPECT_RELEASE:-}" \

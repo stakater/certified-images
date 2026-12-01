@@ -595,7 +595,7 @@ vex_image() {
   [ -z "$2" ] || cat >"$dir/vex.openvex.json" <<JSON
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "https://github.com/stakater/certified-images/images/image-good/vex",
+  "@id": "https://github.com/stakater/hardened-images/images/image-good/vex",
   "author": "tests",
   "timestamp": "2026-11-25T00:00:00Z",
   "version": 1,
@@ -734,7 +734,7 @@ payload() { scripts/notify-slack.sh --print example v1.2.3-4 "$REF_"; }
 expect_pass "notify-slack: the message names the image, the release and the digest reference" \
   bash -c "$(declare -f payload); REF_='$REF_'; payload | jq -e '.text | (contains(\"example\") and contains(\"v1.2.3-4\") and contains(\"$REF_\"))' >/dev/null"
 expect_pass "notify-slack: the message links the image's page on the catalogue site" \
-  bash -c "$(declare -f payload); REF_='$REF_'; payload | jq -e '.text | contains(\"https://stakater.github.io/certified-images/image.html?name=example\")' >/dev/null"
+  bash -c "$(declare -f payload); REF_='$REF_'; payload | jq -e '.text | contains(\"https://stakater.github.io/hardened-images/image.html?name=example\")' >/dev/null"
 expect_fail "notify-slack: a reference that is not by digest is refused" "digest" scripts/notify-slack.sh --print example v1.2.3-4 ghcr.io/stakater/ubi/example:v1.2.3-4
 
 # pyxis-probe.sh: shows what the API returns, never the values.

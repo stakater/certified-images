@@ -1,4 +1,4 @@
-# certified-images: checks on the factory's own inputs (story DX.2).
+# hardened-images: checks on the factory's own inputs (story DX.2).
 # `make verify` is the one command to run before calling a change done.
 #
 # Every tool runs from a container image pinned by tag@digest in tools.env.

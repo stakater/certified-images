@@ -1,4 +1,4 @@
-# certified-images — agent & contributor guide
+# hardened-images — agent & contributor guide
 
 ## What this repo is
 
