@@ -12,7 +12,11 @@
 #   stakater  Stakater's own: keep, pinned by digest (SA-9808 later builds it
 #             through the factory's pipeline)
 #   rebuild   no approved image yet; a rebuild is requested (tracking)
+#   remove    stop running it (tracking)
 #   open      a decision is still needed; decision says what is missing
+#
+# SCO is to run on vanilla Kubernetes as well as OpenShift, so every target
+# pulls without a Red Hat login (ADR-011).
 #
 # Proposed by the factory on 2026-12-02. Approving the pull request that adds
 # this file approves these decisions; the SCO team should review it.
@@ -150,8 +154,8 @@ images:
     decision: use the factory's build (v2.7.3), as the one OpenBao image
   - reference: docker.io/hashicorp/vault-k8s:1.7.6
     usedBy: openbao chart (agent injector, the chart's default)
-    group: open
-    decision: switch the injector off if SCO does not use it, or rebuild openbao-k8s instead (⚠️ whether SCO uses it is not known)
+    group: remove
+    decision: switch the injector off (openbao.injector.enabled false). Nothing in stakater-ab/catalog uses agent-inject annotations (checked 2026-12-02; ⚠️ compositions and other repositories not searched)
     tracking: "hardened-images#124"
   - reference: docker.io/netbirdio/management:0.46.0
     usedBy: netbird chart
@@ -238,31 +242,29 @@ images:
   # ---------------------------------- helpers: sidecars, init, jobs (9)
   - reference: quay.io/redhat-cop/kube-rbac-proxy:v0.11.0
     usedBy: cert-utils, group-sync and volume-expander charts (sidecar for metrics)
-    group: redhat
-    target: kube-rbac-proxy
-    decision: use Red Hat's ose-kube-rbac-proxy-rhel9
+    group: rebuild
+    decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Or drop the sidecar if nothing scrapes those metrics
+    tracking: "hardened-images#134"
   - reference: quay.io/openshift/origin-oauth-proxy
     usedBy: rh-openshift-alertmanager chart (untagged)
     group: redhat
-    target: oauth-proxy
-    decision: use Red Hat's ose-oauth-proxy-rhel9, pinned by digest
+    target: oauth2-proxy
+    decision: use Red Hat's hardened oauth2-proxy against SCO's Keycloak; OpenShift's oauth-proxy only works with OpenShift's login. ⚠️ A configuration change, not a swap
   - reference: quay.io/openshift/origin-oauth-proxy:4.22.0
     usedBy: pushgateway chart
     group: redhat
-    target: oauth-proxy
-    decision: use Red Hat's ose-oauth-proxy-rhel9, pinned by digest
+    target: oauth2-proxy
+    decision: use Red Hat's hardened oauth2-proxy against SCO's Keycloak, as above
   - reference: quay.io/openshift/origin-cli:4.20.0
-    usedBy: operators-installer chart, in 8 operator charts (oc in a job)
-    group: redhat
-    target: oc
-    decision: the one oc image, Red Hat's ose-cli-rhel9
-    tracking: SA-9806
+    usedBy: operators-installer chart, in 8 operator charts (install-plan approver, a bash loop around oc get and oc patch)
+    group: rebuild
+    decision: one kubectl image with a shell, built by the factory; the script works with kubectl unchanged. Red Hat's ose-cli needs a login, and hi/kubectl has no shell and failed our gate
+    tracking: "hardened-images#133, SA-9806"
   - reference: registry.redhat.io/openshift4/ose-cli-rhel9:v4.22
-    usedBy: openbao chart (hourly certificate rotation job)
-    group: redhat
-    target: oc
-    decision: already the right image; pin it by digest
-    tracking: SA-9806
+    usedBy: openbao chart (hourly certificate rotation job, a bash loop around oc)
+    group: rebuild
+    decision: the same kubectl image; ose-cli-rhel9 needs a Red Hat login, which a vanilla Kubernetes cluster does not have
+    tracking: "hardened-images#133, SA-9806"
   - reference: docker.io/amazon/aws-cli:2.27.50
     usedBy: sco-audit chart (a job that learns each AWS account's ID)
     group: open

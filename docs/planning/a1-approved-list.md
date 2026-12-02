@@ -60,11 +60,11 @@ New files:
 - `scripts/approved.sh`:
   - `lint [list] [in-use...]`. List rules: L1 names unique; L2 repositories
     unique; L3 source is one of three, and the repository matches it
-    (`factory` also needs `images/<name>/`); L4 every `dmap` key is
+    (`redhat` only on `registry.access.redhat.com`, which needs no login, since SCO also runs on vanilla Kubernetes; `factory` also needs `images/<name>/`); L4 every `dmap` key is
     `sha256:<64 hex>` and there is at least one; L5 no tag `latest`; L6 a
     repository has a registry host and no tag or digest. In-use rules: U1
-    group is one of five; U2 a `target` names an entry on the list; U3
-    `factory` and `redhat` need a target (a `stakater` image may have none yet: its digest needs `read:packages`, and the report shows it as pending); U4 `rebuild` needs
+    group is one of six (`redhat`, `factory`, `stakater`, `rebuild`, `remove`, `open`); U2 a `target` names an entry on the list; U3
+    `factory` and `redhat` need a target (a `stakater` image may have none yet: its digest needs `read:packages`, and the report shows it as pending); U4 `rebuild` and `remove` need
     `tracking`; U5 every image needs a `decision`.
   - `check <ref>...`: passes only when the repository is listed and its digest
     is in that entry's `dmap`. Reasons on failure: no registry, not pinned by

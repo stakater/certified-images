@@ -6,35 +6,29 @@
 # a pull request here.
 #
 # Sources:
-#   redhat    Red Hat ships it: registry.redhat.io, registry.access.redhat.com
+#   redhat    Red Hat ships it, and it pulls without a login: registry.access.redhat.com
 #   factory   built here from images/<name>/: ghcr.io/stakater/ubi/<name>
 #   stakater  Stakater's own code: ghcr.io/stakater/...
 #
 # First version, 2026-12-02 (story A.1): container images for SCO. Crossplane
 # packages follow. Digests: factory, the newest published release on that day;
-# Red Hat, the manifest list Red Hat's catalog gave for the tag on that day.
+# Red Hat, the digest the registry gave for the tag on that day. A Red Hat
+# image must also pass our gate (ADR-002 rev 13): oauth2-proxy had no fixable
+# finding by grype; hi/kubectl had 1 critical and 4 high, so it is not here.
 # What SCO runs today, and which entry each image moves to, is in
 # approved/in-use/sco.yaml.
 images:
   # ---------------------------------------------------------------- Red Hat
-  - name: oc
-    purpose: The oc command line, for jobs and hooks (operator installs, certificate rotation). The one oc image for every chart (SA-9806).
+  # Only registry.access.redhat.com: SCO also runs on vanilla Kubernetes, so
+  # every image must pull without a Red Hat login (ADR-011). registry.redhat.io
+  # and the openshift4/* images (ose-cli, ose-oauth-proxy,
+  # ose-kube-rbac-proxy) need one, so they are not on the list.
+  - name: oauth2-proxy
+    purpose: Login in front of a web UI, through an OpenID Connect provider (SCO's Keycloak). Replaces OpenShift's oauth-proxy, which only works with OpenShift's own login.
     source: redhat
-    repository: registry.redhat.io/openshift4/ose-cli-rhel9
+    repository: registry.access.redhat.com/hi/oauth2-proxy
     dmap:
-      "sha256:29fe575e6e27351b2730622b16e668c10d5fe670e5939a4e9291538126896b0c": ["v4.22"]
-  - name: kube-rbac-proxy
-    purpose: Sidecar that puts Kubernetes authorisation in front of an operator's metrics endpoint.
-    source: redhat
-    repository: registry.redhat.io/openshift4/ose-kube-rbac-proxy-rhel9
-    dmap:
-      "sha256:fe804411633aefea64edd66dcb2d0b633cc8427a8ac8579e7b5165ee68090455": ["v4.22"]
-  - name: oauth-proxy
-    purpose: Sidecar that puts OpenShift login in front of a web UI.
-    source: redhat
-    repository: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9
-    dmap:
-      "sha256:29ad43e385865e326a21e929a2517f7e3c4306ea3f066a792abbac99a76fe5e7": ["v4.22"]
+      "sha256:a5a661ee4bc296bd64aee0f7e9112d8ac6a8561c08129196261ae870b2cd3d59": ["7.15.6 (latest on 2026-12-02)"]
   - name: ubi-micro
     purpose: Base for small init containers and jobs that only copy or write files, in place of alpine and busybox (SA-9805).
     source: redhat

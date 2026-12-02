@@ -1,12 +1,16 @@
 # Fixture for scripts/approved.sh (ADR-011): what a product runs today.
 product: example
 images:
-  - reference: quay.io/openshift/origin-cli:4.20.0
-    usedBy: an installer job
+  - reference: quay.io/openshift/origin-oauth-proxy:4.22.0
+    usedBy: a web UI's login sidecar
     group: redhat
-    target: oc
-    decision: use Red Hat's oc
-    tracking: SA-9806
+    target: oauth2-proxy
+    decision: use Red Hat's oauth2-proxy
+  - reference: docker.io/hashicorp/vault-k8s:1.7.6
+    usedBy: openbao chart, agent injector
+    group: remove
+    decision: switch the injector off
+    tracking: "hardened-images#124"
   - reference: quay.io/prometheus/pushgateway:v1.11.4
     usedBy: pushgateway chart
     group: factory

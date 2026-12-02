@@ -47,8 +47,8 @@ lint_list() { # <list json> <repository root, for images/<name>>
         (if (.purpose // "") == "" then "L1: \($n): no purpose" else empty end),
         (if (.source // "") as $s | ["redhat", "factory", "stakater"] | index($s) | not
            then "L3: \($n): source must be redhat, factory or stakater, got \(.source // "nothing")"
-         elif .source == "redhat" and ($r | test("^registry\\.(access\\.)?redhat\\.(io|com)/") | not)
-           then "L3: \($n): a redhat entry must be on registry.redhat.io or registry.access.redhat.com, got \($r)"
+         elif .source == "redhat" and ($r | startswith("registry.access.redhat.com/") | not)
+           then "L3: \($n): a redhat entry must be on registry.access.redhat.com, which needs no login (SCO also runs on Kubernetes without a Red Hat account), got \($r)"
          elif .source == "factory" and $r != "ghcr.io/stakater/ubi/\($n)"
            then "L3: \($n): a factory entry must be ghcr.io/stakater/ubi/\($n), got \($r)"
          elif .source == "stakater" and (($r | startswith("ghcr.io/stakater/") | not) or ($r | startswith("ghcr.io/stakater/ubi/")))
@@ -79,13 +79,13 @@ lint_in_use() { # <in-use json> <list json>
     | if (.product // "") == "" then "U1: no product named" else empty end,
       (.images // [])[] |
       (.reference // "?") as $ref |
-      (if (.group // "") as $g | ["redhat", "factory", "stakater", "rebuild", "open"] | index($g) | not
-         then "U1: \($ref): group must be redhat, factory, stakater, rebuild or open, got \(.group // "nothing")" else empty end),
+      (if (.group // "") as $g | ["redhat", "factory", "stakater", "rebuild", "remove", "open"] | index($g) | not
+         then "U1: \($ref): group must be redhat, factory, stakater, rebuild, remove or open, got \(.group // "nothing")" else empty end),
       (if (.usedBy // "") == "" then "U1: \($ref): usedBy is missing" else empty end),
       (.target as $t | if $t and ($names | index($t) | not) then "U2: \($ref): target \(.target) is not on the list" else empty end),
       (if (.group == "factory" or .group == "redhat") and ((.target // "") == "")
          then "U3: \($ref): a \(.group) image needs the target it moves to" else empty end),
-      (if .group == "rebuild" and ((.tracking // "") == "") then "U4: \($ref): a rebuild needs tracking (an issue or Jira key)" else empty end),
+      (if (.group == "rebuild" or .group == "remove") and ((.tracking // "") == "") then "U4: \($ref): a \(.group) needs tracking (an issue or Jira key)" else empty end),
       (if (.decision // "") == "" then "U5: \($ref): no decision" else empty end)' <<<"$1"
 }
 
@@ -166,7 +166,7 @@ case "$cmd" in
     file=${1:-$ROOT/approved/in-use/sco.yaml}
     list_json=$(to_json "$LIST")
     use_json=$(to_json "$file")
-    approved=0 change=0 rebuild=0 open=0 pending=0
+    approved=0 change=0 rebuild=0 remove=0 open=0 pending=0
     while IFS=$'\t' read -r ref group target tracking decision; do
       [ "$tracking" = - ] && tracking=""
       if [ -z "$(why_not "$ref" "$list_json")" ]; then
@@ -177,6 +177,10 @@ case "$cmd" in
           rebuild)
             status=rebuild line="(${tracking})"
             rebuild=$((rebuild + 1))
+            ;;
+          remove)
+            status=remove line="(${tracking}): $decision"
+            remove=$((remove + 1))
             ;;
           open)
             status=open line=": $decision${tracking:+ ($tracking)}"
@@ -196,7 +200,7 @@ case "$cmd" in
       printf '%-8s %s %s\n' "$status" "$ref" "$line"
     done < <(jq -r '.images[] | [.reference, .group, (.target // "-"), (.tracking // "-"), (.decision // "-")] | @tsv' <<<"$use_json")
     echo
-    echo "$(jq -r '.product' <<<"$use_json"): $approved approved, $change to change, $rebuild to rebuild, $open open${pending:+, $pending pending}" |
+    echo "$(jq -r '.product' <<<"$use_json"): $approved approved, $change to change, $rebuild to rebuild, $remove to remove, $open open${pending:+, $pending pending}" |
       sed 's/, 0 pending$//'
     ;;
   *)

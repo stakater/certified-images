@@ -1673,24 +1673,27 @@ use_plus() {
 expect_pass "approved: lint passes on the good list and in-use file" scripts/approved.sh lint "$APL" "$APU"
 expect_fail "approved: lint fails when the list cannot be read" "cannot read" \
   scripts/approved.sh lint "$TMP/no-such-list.yaml"
-expect_fail "approved: two entries for one job fail L1" "L1:.*oc" \
-  scripts/approved.sh lint "$(list_plus dup-name '  - name: oc
-    purpose: a second oc
+expect_fail "approved: two entries for one job fail L1" "L1:.*oauth2-proxy" \
+  scripts/approved.sh lint "$(list_plus dup-name '  - name: oauth2-proxy
+    purpose: a second login proxy
     source: redhat
-    repository: registry.redhat.io/openshift4/other-cli
+    repository: registry.access.redhat.com/hi/other-proxy
     dmap:
       "sha256:5555555555555555555555555555555555555555555555555555555555555555": ["v1"]')"
-expect_fail "approved: one repository in two entries fails L2" "L2:.*ose-cli-rhel9" \
-  scripts/approved.sh lint "$(list_plus dup-repo '  - name: cli
-    purpose: oc again
+expect_fail "approved: one repository in two entries fails L2" "L2:.*hi/oauth2-proxy" \
+  scripts/approved.sh lint "$(list_plus dup-repo '  - name: login-proxy
+    purpose: the same proxy again
     source: redhat
-    repository: registry.redhat.io/openshift4/ose-cli-rhel9
+    repository: registry.access.redhat.com/hi/oauth2-proxy
     dmap:
       "sha256:5555555555555555555555555555555555555555555555555555555555555555": ["v1"]')"
 expect_fail "approved: an unknown source fails L3" "L3:.*source" \
   scripts/approved.sh lint "$(list_with bad-source 's/source: stakater/source: dockerhub/')"
-expect_fail "approved: a redhat entry outside Red Hat's registries fails L3" "L3:.*oc" \
-  scripts/approved.sh lint "$(list_with rh-elsewhere 's#registry.redhat.io/openshift4/ose-cli-rhel9#quay.io/openshift/origin-cli#')"
+expect_fail "approved: a redhat entry outside Red Hat's registry fails L3" "L3:.*oauth2-proxy" \
+  scripts/approved.sh lint "$(list_with rh-elsewhere 's#registry.access.redhat.com/hi/oauth2-proxy#quay.io/oauth2-proxy/oauth2-proxy#')"
+# SCO runs on vanilla Kubernetes too, so a Red Hat image must pull without a login.
+expect_fail "approved: a redhat entry that needs a Red Hat login fails L3" "L3:.*oauth2-proxy.*login" \
+  scripts/approved.sh lint "$(list_with rh-login 's#registry.access.redhat.com/hi/oauth2-proxy#registry.redhat.io/openshift4/ose-oauth-proxy-rhel9#')"
 expect_fail "approved: a factory entry outside ghcr.io/stakater/ubi fails L3" "L3:.*pushgateway" \
   scripts/approved.sh lint "$(list_with factory-elsewhere 's#ghcr.io/stakater/ubi/pushgateway#quay.io/prometheus/pushgateway#')"
 expect_fail "approved: a factory entry with no images/<name> fails L3" "L3:.*images/nosuch" \
@@ -1702,7 +1705,7 @@ expect_fail "approved: a factory entry with no images/<name> fails L3" "L3:.*ima
       "sha256:5555555555555555555555555555555555555555555555555555555555555555": ["v1"]')"
 expect_fail "approved: a stakater entry on the factory path fails L3" "L3:.*console" \
   scripts/approved.sh lint "$(list_with stakater-ubi 's#ghcr.io/stakater/console#ghcr.io/stakater/ubi/console#')"
-expect_fail "approved: a digest that is not sha256 and 64 hex fails L4" "L4:.*oc" \
+expect_fail "approved: a digest that is not sha256 and 64 hex fails L4" "L4:.*oauth2-proxy" \
   scripts/approved.sh lint "$(list_with short-digest 's/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:1111/')"
 expect_fail "approved: an entry with no digest fails L4" "L4:.*console" \
   scripts/approved.sh lint "$(list_with no-digest '/sha256:4444/d')"
@@ -1716,7 +1719,7 @@ expect_fail "approved: an in-use target that is not on the list fails U2" "U2:.*
     group: factory
     target: nosuch
     decision: use the factory build')"
-expect_fail "approved: an in-use group that is not one of five fails U1" "U1:.*quay.io/x/y" \
+expect_fail "approved: an in-use group that is not one of six fails U1" "U1:.*quay.io/x/y" \
   scripts/approved.sh lint "$APL" "$(use_plus bad-group '  - reference: quay.io/x/y:1
     usedBy: a chart
     group: maybe
@@ -1726,6 +1729,11 @@ expect_fail "approved: a factory image in use with no target fails U3" "U3:.*qua
     usedBy: a chart
     group: factory
     decision: use the factory build')"
+expect_fail "approved: an image to remove with nothing tracking it fails U4" "U4:.*quay.io/x/y" \
+  scripts/approved.sh lint "$APL" "$(use_plus remove-no-tracking '  - reference: quay.io/x/y:1
+    usedBy: a chart
+    group: remove
+    decision: stop using it')"
 expect_fail "approved: a rebuild with nothing tracking it fails U4" "U4:.*quay.io/x/y" \
   scripts/approved.sh lint "$APL" "$(use_plus no-tracking '  - reference: quay.io/x/y:1
     usedBy: a chart
@@ -1756,10 +1764,11 @@ report_counts() {
   local out
   out=$(APPROVED_LIST="$APL" scripts/approved.sh report "$APU") || return 1
   printf '%s\n' "$out" | grep -q '^approved .*ghcr.io/stakater/console' &&
-    printf '%s\n' "$out" | grep -q '^change .*origin-cli.*-> oc' &&
+    printf '%s\n' "$out" | grep -q '^change .*origin-oauth-proxy.*-> oauth2-proxy' &&
+    printf '%s\n' "$out" | grep -q '^remove .*vault-k8s.*hardened-images#124' &&
     printf '%s\n' "$out" | grep -q '^rebuild .*stunnerd.*hardened-images#120' &&
     printf '%s\n' "$out" | grep -q '^open .*aws-cli' &&
-    printf '%s\n' "$out" | grep -q '1 approved, 2 to change, 1 to rebuild, 1 open'
+    printf '%s\n' "$out" | grep -q '1 approved, 2 to change, 1 to rebuild, 1 to remove, 1 open'
 }
 expect_pass "approved: report gives each image in use its status, and the counts" report_counts
 

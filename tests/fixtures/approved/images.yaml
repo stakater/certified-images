@@ -1,9 +1,9 @@
 # Fixture for scripts/approved.sh (ADR-011): one entry per source.
 images:
-  - name: oc
-    purpose: oc in jobs
+  - name: oauth2-proxy
+    purpose: login in front of a web UI
     source: redhat
-    repository: registry.redhat.io/openshift4/ose-cli-rhel9
+    repository: registry.access.redhat.com/hi/oauth2-proxy
     dmap:
       "sha256:1111111111111111111111111111111111111111111111111111111111111111": ["v4.22"]
   - name: pushgateway
