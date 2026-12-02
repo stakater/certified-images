@@ -30,10 +30,13 @@ build:
 
 # Differences from upstream's image, on purpose:
 #   - UBI minimal in place of distroless, and USER 1001 in place of 65532.
-#   - The binary is /manager itself, not a symlink to /operator/manager_<arch>:
-#     we build one architecture. The path matters: the operator runs its own
-#     image as the "bootstrap-controller" init container of every PostgreSQL
-#     pod, as "/manager bootstrap", to copy itself into the pod.
+#   - Same layout as upstream: the binary is /operator/manager_amd64 and
+#     /manager links to it. Both matter. The operator lists
+#     operator/manager_<arch> to learn which architectures it serves, and
+#     without it refuses every Cluster ("invalid architecture: amd64", seen
+#     in this image's first CI run). And it runs its own image as the
+#     "bootstrap-controller" init container of every PostgreSQL pod, as
+#     "/manager bootstrap". We build amd64 only.
 #   - No build date compiled in (upstream's release sets one): the build is
 #     kept reproducible. The version and commit are compiled in as upstream does.
 #   - /licenses has upstream's LICENSE. Upstream's image also carries a

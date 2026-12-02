@@ -87,9 +87,15 @@ LABEL name="stakater/cloudnative-pg" \
 # Upstream ships LICENSE only (no NOTICE).
 COPY --from=build /src/LICENSE /licenses/LICENSE
 
-# /manager, as upstream: the operator runs this image as the init container of
-# every PostgreSQL pod, as "/manager bootstrap", to copy itself into the pod.
-COPY --from=build --chown=1001:0 --chmod=0555 /out/manager /manager
+# Same layout as upstream's image, which the operator depends on:
+#   - /operator/manager_<arch>: it lists these files, relative to the working
+#     directory, to learn which architectures it can serve, and refuses to
+#     run a PostgreSQL cluster ("invalid architecture") without them;
+#   - /manager, a link to it: it runs this image as the init container of
+#     every PostgreSQL pod, as "/manager bootstrap", to copy itself in.
+WORKDIR /
+COPY --from=build --chown=1001:0 --chmod=0555 /out/manager /operator/manager_amd64
+RUN ln -s operator/manager_amd64 /manager
 
 # Metrics on 8080, webhooks on 9443.
 EXPOSE 8080 9443
