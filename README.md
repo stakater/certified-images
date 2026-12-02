@@ -80,7 +80,7 @@ Images:
 | `etcd-wrapper` | gardener/etcd-wrapper (the etcd container of etcd-druid's pods) | Yes | `ghcr.io/stakater/ubi/etcd-wrapper`, public by declaration | No component yet |
 | `etcd-backup-restore` | gardener/etcd-backup-restore (`etcdbrctl`, the sidecar of etcd-druid's pods) | Yes | `ghcr.io/stakater/ubi/etcd-backup-restore`, public by declaration | No component yet |
 | `kcp` | kcp-dev/kcp (server, front proxy, virtual workspaces, cache server; no kubectl) | Yes | `ghcr.io/stakater/ubi/kcp`, public by declaration | No component yet |
-| `kcp-operator` | kcp-dev/kcp-operator: deploys kcp (our `kcp` image) from RootShard resources. ⚠️ The kcp pods it makes do not meet restricted pod security (see its `image.yaml`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kcp-operator`, private (no visibility declared); nothing published yet | No component yet |
+| `kcp-operator` | kcp-dev/kcp-operator: deploys kcp (our `kcp` image) from RootShard resources. ⚠️ The kcp pods it makes do not meet restricted pod security (see its `image.yaml`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kcp-operator`, public by declaration | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
