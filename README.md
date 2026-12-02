@@ -81,7 +81,7 @@ Images:
 | `etcd-backup-restore` | gardener/etcd-backup-restore (`etcdbrctl`, the sidecar of etcd-druid's pods) | Yes | `ghcr.io/stakater/ubi/etcd-backup-restore`, public by declaration | No component yet |
 | `kcp` | kcp-dev/kcp (server, front proxy, virtual workspaces, cache server; no kubectl) | Yes | `ghcr.io/stakater/ubi/kcp`, public by declaration | No component yet |
 | `kcp-operator` | kcp-dev/kcp-operator: deploys kcp (our `kcp` image) from RootShard resources. ⚠️ The kcp pods it makes do not meet restricted pod security (see its `image.yaml`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kcp-operator`, private (no visibility declared); nothing published yet | No component yet |
-| `cloudnative-pg` | cloudnative-pg/cloudnative-pg: the PostgreSQL operator. Tested running Red Hat's hardened PostgreSQL 18.7 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cloudnative-pg`, private (no visibility declared); nothing published yet | No component yet |
+| `cloudnative-pg` | cloudnative-pg/cloudnative-pg: the PostgreSQL operator. Tested running Red Hat's hardened PostgreSQL 18.7 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cloudnative-pg`, public by declaration; nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
