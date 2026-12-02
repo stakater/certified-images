@@ -31,93 +31,93 @@ images:
     usedBy: cloud-orchestrator-portal chart (SCO's web console)
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/cloud-orchestrator-gateway:v0.0.44
     usedBy: cloud-orchestrator-portal chart (API gateway behind the console)
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/registry/images/cloud-orchestrator-keycloak-theme:v0.0.9
     usedBy: rhbk chart (SCO's login theme for Keycloak)
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/finops-authz:v0.0.2
     usedBy: finops-authz chart
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/metrics-relay:v0.0.2
     usedBy: metrics-relay chart
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/sco-audit-stack/audit-ingester:v1.1.0
     usedBy: sco-audit chart (takes in audit events)
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/public/template-operator-v2:v0.0.8
     usedBy: template-operator-v2 chart
     group: stakater
     decision: keep; add to the list once its digest is read. The first external caller of the factory's pipeline (ADR-006)
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/reloader:v1.4.23
     usedBy: stakater-reloader chart (Reloader v1)
     group: stakater
     target: reloader
     decision: keep, pinned to the approved digest. The factory builds Reloader v2 (reloader-operator), not v1
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/saap-catalog/images/kube-health-runner:0.0.7
     usedBy: kube-health-inspector chart
     group: stakater
     decision: keep this version, and retire 0.0.4 (one version only); add to the list once its digest is read
-    tracking: SA-9803
+    tracking: SA-9833
   - reference: ghcr.io/stakater/registry/images/kube-health-runner:0.0.4
     usedBy: kube-health-inspector chart (an older version of the same runner)
     group: open
     decision: version skew (SA-8470). Proposed, ⚠️ for the SCO team to confirm, move to 0.0.7 and drop this one
-    tracking: SA-9803
+    tracking: SA-9833
   - reference: ghcr.io/stakater/saap-catalog/images/kube-health-inspector/pod-health-probe:0.0.3
     usedBy: kube-health-inspector chart (one of the health checks)
     group: stakater
     decision: keep; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9837
   - reference: ghcr.io/stakater/saap-catalog/images/openbao:0.0.66
     usedBy: openbao chart (Stakater's own OpenBao image)
     group: open
     decision: one of three OpenBao images. Proposed, move to the factory's openbao, once someone says what Stakater's image adds to upstream's (⚠️ not known)
-    tracking: SA-9803
+    tracking: SA-9829
   - reference: ghcr.io/stakater/registry/images/openbao:0.0.1
     usedBy: openbao chart (a second Stakater OpenBao image)
     group: open
     decision: one of three OpenBao images. Proposed, retire in favour of one OpenBao, as above
-    tracking: SA-9803
+    tracking: SA-9829
   - reference: ghcr.io/stakater/hestia-operator-catalog:latest
     usedBy: operator-catalogs chart (OLM catalog for the Hestia operator)
     group: open
     decision: latest cannot be mirrored or approved. Needs a tagged release of the catalog, then a pinned digest
-    tracking: SA-9803
+    tracking: SA-9834
   - reference: ghcr.io/stakater/ipshield-operator-catalog:latest
     usedBy: operator-catalogs chart (OLM catalog for IPShield)
     group: open
     decision: latest cannot be approved. Proposed, use the tagged registry/images/ipshield-operator-catalog below instead
-    tracking: SA-9803
+    tracking: SA-9834
   - reference: ghcr.io/stakater/registry/images/ipshield-operator-catalog:v0.0.7
     usedBy: operator-catalogs chart (OLM catalog for IPShield)
     group: stakater
     decision: keep as the one IPShield catalog; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9834
   - reference: ghcr.io/stakater/uptimeguardian-catalog:v0.0.5
     usedBy: operator-catalogs chart (OLM catalog for UptimeGuardian)
     group: open
     decision: the same catalog under two addresses. Proposed, keep only the registry/images address
-    tracking: SA-9803
+    tracking: SA-9834
   - reference: ghcr.io/stakater/registry/images/uptimeguardian-catalog:v0.0.5
     usedBy: operator-catalogs chart (OLM catalog for UptimeGuardian)
     group: stakater
     decision: keep as the one UptimeGuardian address; add to the list once its digest is read
-    tracking: SA-9808
+    tracking: SA-9834
 
   # ------------------------------------- third-party components (23)
   - reference: xpkg.crossplane.io/crossplane/crossplane:v2.4.3
@@ -125,136 +125,145 @@ images:
     group: factory
     target: crossplane
     decision: use the factory's build (v2.5.0; SCO runs v2.4.3, so this is also an upgrade)
+    tracking: SA-9827
   - reference: ghcr.io/kcp-dev/kcp-operator:v0.10.1
     usedBy: kcp-operator chart
     group: factory
     target: kcp-operator
     decision: use the factory's build (v0.10.3, patch releases after SCO's v0.10.1). ⚠️ The kcp pods it makes do not meet restricted pod security (images/kcp-operator/image.yaml)
-    tracking: "hardened-images#116"
+    tracking: "hardened-images#116, SA-9827"
   - reference: europe-docker.pkg.dev/gardener-project/releases/gardener/etcd-druid:v0.39.1
     usedBy: kcp-operator chart (etcd for kcp)
     group: factory
     target: etcd-druid
     decision: use the factory's build (v0.39.2), and point etcd-druid at the factory's etcd-wrapper and etcd-backup-restore, which it otherwise takes from Gardener
+    tracking: SA-9827
   - reference: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1
     usedBy: cloudnative-postgres-operator chart
     group: factory
     target: cloudnative-pg
     decision: use the factory's build (v1.30.2). Red Hat's hardened PostgreSQL works as the operand with postgresUID 999 (tested 2026-12-02); which PostgreSQL SCO runs is a separate entry, not yet decided
-    tracking: "hardened-images#117"
+    tracking: "hardened-images#117, SA-9827"
   - reference: ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.15.1
     usedBy: cloudnative-postgres-operator chart (PostgreSQL backup and restore)
     group: rebuild
     decision: rebuild in the factory. The plugin is Go; its sidecar is Python with native packages and needs a story of its own
-    tracking: "hardened-images#118"
+    tracking: "hardened-images#118, SA-9827"
   - reference: quay.io/openbao/openbao:2.7.2
     usedBy: openbao chart
     group: factory
     target: openbao
     decision: use the factory's build (v2.7.3), as the one OpenBao image
+    tracking: SA-9829
   - reference: docker.io/hashicorp/vault-k8s:1.7.6
     usedBy: openbao chart (agent injector, the chart's default)
     group: remove
     decision: switch the injector off (openbao.injector.enabled false). Nothing in stakater-ab/catalog uses agent-inject annotations (checked 2026-12-02; ⚠️ compositions and other repositories not searched)
-    tracking: "hardened-images#124"
+    tracking: "hardened-images#124, SA-9829"
   - reference: docker.io/netbirdio/management:0.46.0
     usedBy: netbird chart
     group: factory
     target: netbird-management
     decision: use the factory's build. ⚠️ It is v0.84.0 against SCO's v0.46.0, a large jump; plan the upgrade (database migrations) with the SCO team
+    tracking: SA-9828
   - reference: docker.io/netbirdio/signal:0.46.0
     usedBy: netbird chart
     group: factory
     target: netbird-signal
     decision: use the factory's build (v0.84.0), with management
+    tracking: SA-9828
   - reference: docker.io/netbirdio/relay:0.46.0
     usedBy: netbird chart
     group: factory
     target: netbird-relay
     decision: use the factory's build (v0.84.0), one relay version with management and signal
+    tracking: SA-9828
   - reference: docker.io/netbirdio/relay:0.75.0
     usedBy: netbird chart (a second relay version)
     group: factory
     target: netbird-relay
     decision: use the factory's build; ends the skew between two relay versions
+    tracking: SA-9828
   - reference: docker.io/netbirdio/dashboard:v2.96.0
     usedBy: netbird chart (web UI)
     group: rebuild
     decision: rebuild in the factory once the AGPL-3.0 sign-off is given
-    tracking: "hardened-images#123"
+    tracking: "hardened-images#123, SA-9827"
   - reference: docker.io/l7mp/stunner-gateway-operator:1.2.1
     usedBy: stunner chart (TURN for NetBird peers behind NAT)
     group: rebuild
     decision: rebuild in the factory
-    tracking: "hardened-images#120"
+    tracking: "hardened-images#120, SA-9827"
   - reference: docker.io/l7mp/stunnerd:1.2.1
     usedBy: stunner chart
     group: rebuild
     decision: rebuild in the factory
-    tracking: "hardened-images#120"
+    tracking: "hardened-images#120, SA-9827"
   - reference: quay.io/jetstack/cert-manager-controller:v1.21.3
     usedBy: cert-manager chart
-    group: open
-    decision: use Red Hat's cert-manager Operator for OpenShift, or rebuild the three images (⚠️ whether Red Hat's operator fits SCO is not checked)
-    tracking: "hardened-images#119"
+    group: rebuild
+    decision: on OpenShift, Red Hat's cert-manager Operator (installed through OLM, so not on this list); on vanilla Kubernetes, the factory's build of the three images. Decided by the owner 2026-12-02
+    tracking: "hardened-images#119, SA-9831"
   - reference: quay.io/jetstack/cert-manager-cainjector:v1.21.3
     usedBy: cert-manager chart
-    group: open
+    group: rebuild
     decision: as cert-manager-controller
-    tracking: "hardened-images#119"
+    tracking: "hardened-images#119, SA-9831"
   - reference: quay.io/jetstack/cert-manager-webhook:v1.21.3
     usedBy: cert-manager chart
-    group: open
+    group: rebuild
     decision: as cert-manager-controller
-    tracking: "hardened-images#119"
+    tracking: "hardened-images#119, SA-9831"
   - reference: quay.io/redhat-cop/cert-utils-operator:v1.3.12
     usedBy: cert-utils-operator chart
     group: open
     decision: last release 2024, fails admission (c). Stop using it, or grant an exception
-    tracking: "hardened-images#126"
+    tracking: "hardened-images#126, SA-9835"
   - reference: quay.io/redhat-cop/group-sync-operator:v0.0.31
     usedBy: rh-group-sync-operator chart
     group: rebuild
     decision: rebuild in the factory
-    tracking: "hardened-images#121"
+    tracking: "hardened-images#121, SA-9827"
   - reference: quay.io/redhat-cop/volume-expander-operator:v0.3.6
     usedBy: rh-volume-expander-operator chart
     group: open
     decision: last release 2022, fails admission (c). Stop using it, or grant an exception
-    tracking: "hardened-images#127"
+    tracking: "hardened-images#127, SA-9835"
   - reference: quay.io/app-sre/rbac-permissions-operator:v0.1.182-d26120a
     usedBy: rh-rbac-permissions-operator chart
     group: open
     decision: upstream has no releases to pin. Pin a commit and rebuild, or stop using it
-    tracking: "hardened-images#125"
+    tracking: "hardened-images#125, SA-9835"
   - reference: quay.io/prometheus/pushgateway:v1.11.4
     usedBy: pushgateway chart
     group: factory
     target: pushgateway
     decision: use the factory's build (same version)
-    tracking: "hardened-images#115"
+    tracking: "hardened-images#115, SA-9827"
   - reference: docker.io/timberio/vector:0.49.0-distroless-libc
     usedBy: audit-vector chart (collects and ships audit logs)
-    group: open
-    decision: use Red Hat's Vector (OpenShift Logging ships one), or rebuild (⚠️ whether Red Hat's fits SCO's audit pipeline is not checked)
-    tracking: "hardened-images#122"
+    group: rebuild
+    decision: the factory's build, on OpenShift and vanilla Kubernetes alike. Red Hat's Vector is part of OpenShift Logging, for a different purpose, and cannot be used for SCO's audit pipeline. Decided by the owner 2026-12-02
+    tracking: "hardened-images#122, SA-9832"
 
   # ---------------------------------- helpers: sidecars, init, jobs (9)
   - reference: quay.io/redhat-cop/kube-rbac-proxy:v0.11.0
     usedBy: cert-utils, group-sync and volume-expander charts (sidecar for metrics)
     group: rebuild
     decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Or drop the sidecar if nothing scrapes those metrics
-    tracking: "hardened-images#134"
+    tracking: "hardened-images#134, SA-9835"
   - reference: quay.io/openshift/origin-oauth-proxy
     usedBy: rh-openshift-alertmanager chart (untagged)
     group: redhat
     target: oauth2-proxy
     decision: use Red Hat's hardened oauth2-proxy against SCO's Keycloak; OpenShift's oauth-proxy only works with OpenShift's login. ⚠️ A configuration change, not a swap
+    tracking: SA-9830
   - reference: quay.io/openshift/origin-oauth-proxy:4.22.0
     usedBy: pushgateway chart
     group: redhat
     target: oauth2-proxy
     decision: use Red Hat's hardened oauth2-proxy against SCO's Keycloak, as above
+    tracking: SA-9830
   - reference: quay.io/openshift/origin-cli:4.20.0
     usedBy: operators-installer chart, in 8 operator charts (install-plan approver, a bash loop around oc get and oc patch)
     group: rebuild
@@ -269,7 +278,7 @@ images:
     usedBy: sco-audit chart (a job that learns each AWS account's ID)
     group: open
     decision: no Red Hat image. Rebuild (Python, like the barman sidecar), or rewrite the job (STS GetCallerIdentity, or the Crossplane AWS providers SCO already runs)
-    tracking: SA-9803
+    tracking: SA-9836
   - reference: alpine:3.24
     usedBy: crossplane-function-kcl chart (init container that writes KCL's registry and git config)
     group: redhat
