@@ -1644,6 +1644,125 @@ mkdir -p "$SD/broken/images/bad" "$SD/broken/out" && printf 'kind: container\nna
 expect_fail "site-data: a manifest that cannot be read fails, the image is not skipped" "bad" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/broken/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/broken/out"
 
+# ---------------------------------------------------------- approved list
+# ADR-011: one list of approved digests, and per product what runs today.
+# Every rule of `approved.sh lint` is broken once; `check` is shown to refuse
+# each kind of reference it must refuse.
+APL="$FIX/approved/images.yaml"
+APU="$FIX/approved/in-use.yaml"
+APD="$TMP/approved"
+mkdir -p "$APD"
+GOOD_DIGEST="sha256:2222222222222222222222222222222222222222222222222222222222222222"
+OTHER_DIGEST="sha256:9999999999999999999999999999999999999999999999999999999999999999"
+# list_with <case> <sed expression>: the good list, changed by sed
+list_with() {
+  sed "$2" "$APL" >"$APD/$1.yaml"
+  echo "$APD/$1.yaml"
+}
+# list_plus <case> <yaml entry>: the good list with one more entry
+list_plus() {
+  { cat "$APL"; printf '%s\n' "$2"; } >"$APD/$1.yaml"
+  echo "$APD/$1.yaml"
+}
+# use_plus <case> <yaml entry>: the good in-use file with one more image
+use_plus() {
+  { cat "$APU"; printf '%s\n' "$2"; } >"$APD/$1-use.yaml"
+  echo "$APD/$1-use.yaml"
+}
+
+expect_pass "approved: lint passes on the good list and in-use file" scripts/approved.sh lint "$APL" "$APU"
+expect_fail "approved: lint fails when the list cannot be read" "cannot read" \
+  scripts/approved.sh lint "$TMP/no-such-list.yaml"
+expect_fail "approved: two entries for one job fail L1" "L1:.*oc" \
+  scripts/approved.sh lint "$(list_plus dup-name '  - name: oc
+    purpose: a second oc
+    source: redhat
+    repository: registry.redhat.io/openshift4/other-cli
+    dmap:
+      "sha256:5555555555555555555555555555555555555555555555555555555555555555": ["v1"]')"
+expect_fail "approved: one repository in two entries fails L2" "L2:.*ose-cli-rhel9" \
+  scripts/approved.sh lint "$(list_plus dup-repo '  - name: cli
+    purpose: oc again
+    source: redhat
+    repository: registry.redhat.io/openshift4/ose-cli-rhel9
+    dmap:
+      "sha256:5555555555555555555555555555555555555555555555555555555555555555": ["v1"]')"
+expect_fail "approved: an unknown source fails L3" "L3:.*source" \
+  scripts/approved.sh lint "$(list_with bad-source 's/source: stakater/source: dockerhub/')"
+expect_fail "approved: a redhat entry outside Red Hat's registries fails L3" "L3:.*oc" \
+  scripts/approved.sh lint "$(list_with rh-elsewhere 's#registry.redhat.io/openshift4/ose-cli-rhel9#quay.io/openshift/origin-cli#')"
+expect_fail "approved: a factory entry outside ghcr.io/stakater/ubi fails L3" "L3:.*pushgateway" \
+  scripts/approved.sh lint "$(list_with factory-elsewhere 's#ghcr.io/stakater/ubi/pushgateway#quay.io/prometheus/pushgateway#')"
+expect_fail "approved: a factory entry with no images/<name> fails L3" "L3:.*images/nosuch" \
+  scripts/approved.sh lint "$(list_plus factory-unknown '  - name: nosuch
+    purpose: nothing built here
+    source: factory
+    repository: ghcr.io/stakater/ubi/nosuch
+    dmap:
+      "sha256:5555555555555555555555555555555555555555555555555555555555555555": ["v1"]')"
+expect_fail "approved: a stakater entry on the factory path fails L3" "L3:.*console" \
+  scripts/approved.sh lint "$(list_with stakater-ubi 's#ghcr.io/stakater/console#ghcr.io/stakater/ubi/console#')"
+expect_fail "approved: a digest that is not sha256 and 64 hex fails L4" "L4:.*oc" \
+  scripts/approved.sh lint "$(list_with short-digest 's/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:1111/')"
+expect_fail "approved: an entry with no digest fails L4" "L4:.*console" \
+  scripts/approved.sh lint "$(list_with no-digest '/sha256:4444/d')"
+expect_fail "approved: a latest tag fails L5" "L5:.*pushgateway" \
+  scripts/approved.sh lint "$(list_with latest 's/\["v1.11.4-2"\]/["latest"]/')"
+expect_fail "approved: a repository with a tag fails L6" "L6:.*console" \
+  scripts/approved.sh lint "$(list_with repo-tag 's#ghcr.io/stakater/console$#ghcr.io/stakater/console:v1#')"
+expect_fail "approved: an in-use target that is not on the list fails U2" "U2:.*nosuch" \
+  scripts/approved.sh lint "$APL" "$(use_plus bad-target '  - reference: quay.io/x/y:1
+    usedBy: a chart
+    group: factory
+    target: nosuch
+    decision: use the factory build')"
+expect_fail "approved: an in-use group that is not one of five fails U1" "U1:.*quay.io/x/y" \
+  scripts/approved.sh lint "$APL" "$(use_plus bad-group '  - reference: quay.io/x/y:1
+    usedBy: a chart
+    group: maybe
+    decision: unsure')"
+expect_fail "approved: a factory image in use with no target fails U3" "U3:.*quay.io/x/y" \
+  scripts/approved.sh lint "$APL" "$(use_plus no-target '  - reference: quay.io/x/y:1
+    usedBy: a chart
+    group: factory
+    decision: use the factory build')"
+expect_fail "approved: a rebuild with nothing tracking it fails U4" "U4:.*quay.io/x/y" \
+  scripts/approved.sh lint "$APL" "$(use_plus no-tracking '  - reference: quay.io/x/y:1
+    usedBy: a chart
+    group: rebuild
+    decision: rebuild it')"
+expect_fail "approved: an open image with no decision fails U5" "U5:.*quay.io/x/y" \
+  scripts/approved.sh lint "$APL" "$(use_plus no-decision '  - reference: quay.io/x/y:1
+    usedBy: a chart
+    group: open')"
+
+expect_pass "approved: check passes an approved repository at an approved digest" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway:v1.11.4-1@$GOOD_DIGEST"
+expect_pass "approved: check passes a digest with no tag" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway@$GOOD_DIGEST"
+expect_fail "approved: check refuses an unapproved digest of an approved repository" "digest not approved.*pushgateway" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway@$OTHER_DIGEST"
+expect_fail "approved: check refuses a tag without a digest" "not pinned by digest" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway:v1.11.4-1"
+expect_fail "approved: check refuses latest" "latest" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway:latest"
+expect_fail "approved: check refuses a reference with no registry" "no registry" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "alpine:3.24"
+expect_fail "approved: check refuses a repository not on the list" "not on the approved list" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "docker.io/library/busybox@$GOOD_DIGEST"
+expect_fail "approved: check fails if any one of several references fails" "not on the approved list" \
+  env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway@$GOOD_DIGEST" "quay.io/x/y@$GOOD_DIGEST"
+report_counts() {
+  local out
+  out=$(APPROVED_LIST="$APL" scripts/approved.sh report "$APU") || return 1
+  printf '%s\n' "$out" | grep -q '^approved .*ghcr.io/stakater/console' &&
+    printf '%s\n' "$out" | grep -q '^change .*origin-cli.*-> oc' &&
+    printf '%s\n' "$out" | grep -q '^rebuild .*stunnerd.*hardened-images#120' &&
+    printf '%s\n' "$out" | grep -q '^open .*aws-cli' &&
+    printf '%s\n' "$out" | grep -q '1 approved, 2 to change, 1 to rebuild, 1 open'
+}
+expect_pass "approved: report gives each image in use its status, and the counts" report_counts
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into
@@ -1657,7 +1776,8 @@ hook_runs() {
 hook_skips() { ! hook_runs "$1"; }
 
 for f in images/opencost/Containerfile images/opencost/image.yaml scripts/new-image.sh \
-  renovate.json Makefile .github/workflows/verify.yaml tests/run.sh .hadolint.yaml; do
+  renovate.json Makefile .github/workflows/verify.yaml tests/run.sh .hadolint.yaml \
+  approved/images.yaml approved/in-use/sco.yaml; do
   expect_pass "hook: runs verify after editing $f" hook_runs "$f"
 done
 for f in docs/roadmap.md README.md CLAUDE.md; do

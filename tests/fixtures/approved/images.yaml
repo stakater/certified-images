@@ -1,0 +1,21 @@
+# Fixture for scripts/approved.sh (ADR-011): one entry per source.
+images:
+  - name: oc
+    purpose: oc in jobs
+    source: redhat
+    repository: registry.redhat.io/openshift4/ose-cli-rhel9
+    dmap:
+      "sha256:1111111111111111111111111111111111111111111111111111111111111111": ["v4.22"]
+  - name: pushgateway
+    purpose: accepts pushed metrics
+    source: factory
+    repository: ghcr.io/stakater/ubi/pushgateway
+    dmap:
+      "sha256:2222222222222222222222222222222222222222222222222222222222222222": ["v1.11.4-1"]
+      "sha256:3333333333333333333333333333333333333333333333333333333333333333": ["v1.11.4-2"]
+  - name: console
+    purpose: the product's console
+    source: stakater
+    repository: ghcr.io/stakater/console
+    dmap:
+      "sha256:4444444444444444444444444444444444444444444444444444444444444444": ["v1.0.0"]

@@ -1,0 +1,28 @@
+# Fixture for scripts/approved.sh (ADR-011): what a product runs today.
+product: example
+images:
+  - reference: quay.io/openshift/origin-cli:4.20.0
+    usedBy: an installer job
+    group: redhat
+    target: oc
+    decision: use Red Hat's oc
+    tracking: SA-9806
+  - reference: quay.io/prometheus/pushgateway:v1.11.4
+    usedBy: pushgateway chart
+    group: factory
+    target: pushgateway
+    decision: use the factory's build
+  - reference: ghcr.io/stakater/console:v1.0.0@sha256:4444444444444444444444444444444444444444444444444444444444444444
+    usedBy: console chart
+    group: stakater
+    target: console
+    decision: keep
+  - reference: docker.io/l7mp/stunnerd:1.2.1
+    usedBy: stunner chart
+    group: rebuild
+    decision: rebuild in the factory
+    tracking: "hardened-images#120"
+  - reference: docker.io/amazon/aws-cli:2.27.50
+    usedBy: an audit job
+    group: open
+    decision: no Red Hat image; rebuild or rewrite the job
