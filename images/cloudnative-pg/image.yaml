@@ -1,0 +1,63 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-02 (issue #117):
+#   (a) no Red Hat image we may ship: not in Red Hat Hardened Images. EDB sells
+#       a certified operator built on it, which is EDB's product, not ours to
+#       ship. ⚠️ Red Hat's catalog not searched beyond that;
+#   (b) Apache-2.0;
+#   (c) maintained: v1.30.2 released 2026-11-17;
+#   (d) SCO deploys it (it runs v1.30.1; this is the patch release after).
+kind: container
+name: cloudnative-pg
+displayName: Stakater build of CloudNativePG
+summary: "CloudNativePG PostgreSQL operator rebuilt from source on Red Hat UBI"
+description: >-
+  CloudNativePG is a Kubernetes operator that runs PostgreSQL clusters: it creates the database pods, handles failover, and manages users, databases and backups from Kubernetes resources. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [cloudnative-pg, cnpg, postgresql, postgres, operator, database]
+
+upstream:
+  repo: https://github.com/cloudnative-pg/cloudnative-pg
+  # renovate: datasource=github-tags depName=cloudnative-pg/cloudnative-pg
+  version: v1.30.2
+  commit: 30cca36d32328a78dc96c51db966ce629d5b72db   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose:
+#   - UBI minimal in place of distroless, and USER 1001 in place of 65532.
+#   - The binary is /manager itself, not a symlink to /operator/manager_<arch>:
+#     we build one architecture. The path matters: the operator runs its own
+#     image as the "bootstrap-controller" init container of every PostgreSQL
+#     pod, as "/manager bootstrap", to copy itself into the pod.
+#   - No build date compiled in (upstream's release sets one): the build is
+#     kept reproducible. The version and commit are compiled in as upstream does.
+#   - /licenses has upstream's LICENSE. Upstream's image also carries a
+#     go-licenses report its release generates; the SBOM covers the modules.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # Prints "Build: {Version:1.30.2 Commit:30cca36d3 ...}" (ADR-010, rule 22).
+  version:
+    command: ["version"]
+
+# Smoke test: it needs its CRDs, RBAC and webhooks, so it deploys itself
+# (smoke/deploy.sh) from upstream's own release manifest, moved into the test
+# namespace, under restricted pod security. functional/test.sh then has it run
+# a PostgreSQL cluster on Red Hat's hardened PostgreSQL image (POSTGRESQL_IMAGE
+# in tools.env), in the same restricted namespace.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/cloudnative-pg, private by default. To make it
+# public, add 'staging: {visibility: public}' on the owner's decision (ADR-002).
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO runs its PostgreSQL databases with it (issue #117)
