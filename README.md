@@ -52,7 +52,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-11-29: 19 of 21 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-02: 20 of 22 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
@@ -79,6 +79,7 @@ Images:
 | `etcd-wrapper` | gardener/etcd-wrapper (the etcd container of etcd-druid's pods) | Yes | `ghcr.io/stakater/ubi/etcd-wrapper`, public by declaration | No component yet |
 | `etcd-backup-restore` | gardener/etcd-backup-restore (`etcdbrctl`, the sidecar of etcd-druid's pods) | Yes | `ghcr.io/stakater/ubi/etcd-backup-restore`, public by declaration | No component yet |
 | `kcp` | kcp-dev/kcp (server, front proxy, virtual workspaces, cache server; no kubectl) | Yes | `ghcr.io/stakater/ubi/kcp`, public by declaration | No component yet |
+| `kcp-operator` | kcp-dev/kcp-operator: deploys kcp (our `kcp` image) from RootShard resources. ⚠️ The kcp pods it makes do not meet restricted pod security (see its `image.yaml`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kcp-operator`, private (no visibility declared); nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 

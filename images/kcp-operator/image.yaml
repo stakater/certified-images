@@ -1,0 +1,73 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-02 (issue #116):
+#   (a) no Red Hat image: none in Red Hat's catalog (no repository named kcp)
+#       or in Red Hat Hardened Images;
+#   (b) Apache-2.0;
+#   (c) maintained: v0.10.3 released 2026-11-04;
+#   (d) SCO deploys it (its kcp-operator chart; SCO runs v0.10.1).
+#
+# It deploys kcp itself, with an etcd and certificates from cert-manager. This
+# factory builds kcp (images/kcp) at the version this operator deploys by
+# default, v0.33.6.
+kind: container
+name: kcp-operator
+displayName: Stakater build of the kcp operator
+summary: "kcp-operator rebuilt from source on Red Hat UBI"
+description: >-
+  The kcp operator deploys and runs kcp, a control plane for Kubernetes-like APIs: its shards, front proxy, cache server and kubeconfigs, from Kubernetes resources. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kcp, kcp-operator, operator, control-plane]
+
+upstream:
+  repo: https://github.com/kcp-dev/kcp-operator
+  # renovate: datasource=github-tags depName=kcp-dev/kcp-operator
+  version: v0.10.3
+  commit: 2f4c2f969c8533f33427d876c7e5d7c3232bb729   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. The module replaces
+  # its sdk module with the local ./sdk directory, which Hermeto resolves.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose:
+#   - UBI minimal in place of distroless, and USER 1001 in place of 65532. The
+#     binary's path (/manager) and the entrypoint are the same.
+#
+# ⚠️ Found while writing the test (2026-12-02): the kcp pods the operator
+# creates do not meet restricted pod security. It sets a restricted container
+# security context but not runAsNonRoot, and a RootShard cannot add it (its pod
+# template allows node selection, tolerations, host aliases and pull secrets
+# only). A namespace that enforces restricted pod security refuses kcp's pods.
+# The functional test runs kcp in a namespace that enforces "baseline" and
+# records what "restricted" refuses. To check on OpenShift for SCO, and worth
+# offering upstream: setting runAsNonRoot would be enough.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream's build compiles no version into the binary and it has no
+      version flag (looked at v0.10.3, 2026-12-02).
+
+# Smoke test: it needs its CRDs (both upstream sets: config/crd/bases and the
+# "compiled" kinds in config/crd/deploy/bases, without which it will not
+# start), RBAC, cert-manager and an etcd, so it deploys itself (smoke/deploy.sh): cert-manager from upstream's chart and Red Hat's
+# hardened etcd as test fixtures, pinned in tools.env, and the operator under
+# restricted pod security. functional/test.sh then has it deploy kcp from our
+# own kcp image (KCP_IMAGE in tools.env), in a second namespace (see above),
+# and remove it again.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/kcp-operator, private by default. To make it
+# public, add 'staging: {visibility: public}' on the owner's decision (ADR-002).
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO: its kcp-operator chart (issue #116)
