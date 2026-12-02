@@ -84,8 +84,10 @@ redhat:
   # as Red Hat-hosted: ADR-002)
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
-# Staged to ghcr.io/stakater/ubi/kcp-operator, private by default. To make it
-# public, add 'staging: {visibility: public}' on the owner's decision (ADR-002).
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-02: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
 
 consumers:
   - stakater-cloud-orchestrator   # SCO: its kcp-operator chart (issue #116)
