@@ -132,6 +132,11 @@ Nobody we read tests behaviour with **no network** at run time. For an air-gappe
 
 Not found at any vendor: running upstream's full end-to-end suite against each rebuilt image. ⚠️ Not verified: Iron Bank's `testing_manifest.yaml` (its sites refused connections), Fedora CI, whether Chainguard runs upstream suites, and how Rancher tests its hardened images (`rancher/image-build-etcd` has no image test).
 
+## 11. An approved list of images (added 2026-12-02, ADR-011)
+- **Kubernetes image promoter** (`kubernetes/k8s.io`, source read ✅ 2026-12-02). What may be served from `registry.k8s.io` is a YAML file per project, `registry.k8s.io/images/<project>/images.yaml`: one entry per image `name`, with a `dmap` from digest to the tags it carries. An `OWNERS` file beside it names who may approve a change. The promoter copies only what the file lists. **Copied:** the file per entry with a digest map, digests as the thing approved, changes by reviewed PR.
+- **Iron Bank** (§1): images are allowed on Platform One only once they are in its registry, after review. **Copied:** one place that is the answer to "is this allowed", which every consumer reads.
+- **Not copied:** the promoter's copying of images. Our list approves addresses that already exist (Red Hat's, the factory's, Stakater's own); mirroring is SA-9626.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

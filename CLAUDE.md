@@ -48,6 +48,7 @@ status, image names or version numbers here; they go stale.
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
+| Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
 
@@ -55,7 +56,7 @@ status, image names or version numbers here; they go stale.
 2. `docs/method.md` — how we work: story → plan → red → green → verify → audit.
 3. `docs/roadmap.md` — the stories and their lifecycle state.
 4. `docs/adr/` — the decisions. ADR-001 is how we record them; ADR-002 is the
-   umbrella; 003–010 are its parts. Check each ADR's status line.
+   umbrella; 003–011 are its parts. Check each ADR's status line.
 5. `docs/references.md` — the prior art each decision copies.
 
 ## Workflow (the short form of `docs/method.md`)
@@ -217,6 +218,9 @@ images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (R
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
+approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
+approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
+scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), report <in-use file>
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources, dependency-only patches, drops upstream's vendor/ when image.yaml says so

@@ -20,11 +20,11 @@ IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows check-renovate check-images test \
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows check-renovate check-images check-approved test \
         test-result \
 	build test-image scan preflight image test-hermetic publish-rehearsal smoke test-smoke stack site
 
-verify: lint check-renovate check-images test ## run every check
+verify: lint check-renovate check-images check-approved test ## run every check
 	@echo "verify: all checks passed"
 
 lint: lint-containerfiles lint-shell lint-workflows
@@ -43,6 +43,9 @@ lint-workflows: ## actionlint on GitHub workflows
 
 check-renovate: ## renovate-config-validator, strict (fails on config that needs migrating)
 	$(RUN) --entrypoint renovate-config-validator $(RENOVATE_IMAGE) --strict $(RENOVATE_CONFIG)
+
+check-approved: ## the approved list and each product's in-use file (scripts/approved.sh lint, ADR-011)
+	ENGINE=$(ENGINE) scripts/approved.sh lint
 
 check-images: ## our own rules for every images/<name>/ (scripts/check-image.sh)
 	@test -n "$(IMAGE_DIRS)" || { echo "check-images: no image directories found" >&2; exit 1; }

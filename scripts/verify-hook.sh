@@ -19,7 +19,7 @@ case "$file" in
   */Containerfile | */Containerfile.ubi | */image.yaml | */vex.openvex.json | *.patch | \
     *.sh | */tools.env | tools.env | */renovate.json | renovate.json | */Makefile | Makefile | \
     */.github/workflows/* | .github/workflows/* | */.hadolint.yaml | .hadolint.yaml | \
-    */tests/fixtures/*)
+    */tests/fixtures/* | */approved/*.yaml)
     # Verify the tree the file lives in, which may be a git worktree and not
     # CLAUDE_PROJECT_DIR.
     repo="$(cd "$(dirname "$file")" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null || true)"

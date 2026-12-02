@@ -30,6 +30,8 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [007](docs/adr/ADR-007-build-platform.md) | GitHub Actions; Konflux re-evaluated when a trigger fires |
 | [009](docs/adr/ADR-009-image-labels.md) | Image labels: what built it, what is inside, what it is based on (Proposed) |
 | [008](docs/adr/ADR-008-supply-chain-evidence.md) | SBOMs, cosign, provenance, CVE gate + daily re-scan, OpenVEX exceptions |
+| [010](docs/adr/ADR-010-proving-an-image-works.md) | How an image is proven to work: functional tests, checks for every image, daily re-test (Proposed) |
+| [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
 
 ## Status
 **Pull requests build and check every image end to end. Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
@@ -317,6 +319,8 @@ images/<name>/smoke/deploy.sh   # optional: the image deploys itself for the smo
 images/<name>/functional/test.sh # optional test of what the image does, run after the smoke test
 stacks/<name>/                  # images that only work together: the list, and a test that runs them with each other
 site/                           # the public catalogue site's pages; scripts/site-data.sh generates its data
+approved/images.yaml            # the approved list: which image digests Stakater products may use (ADR-011)
+approved/in-use/<product>.yaml  # what a product runs today, and the approved entry each image moves to
 scripts/                        # one script per pipeline step; the same scripts run locally and in CI
 scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
@@ -413,6 +417,7 @@ With Claude Code: `/add-image <name> <owner/repo> <tag>`. By hand, the same step
 The full procedure, with what each CI failure means, is in `.claude/skills/add-image/SKILL.md`.
 
 ## Consuming
+- **Is an image approved?** `scripts/approved.sh check <registry/repository:tag@sha256:...>`. `scripts/approved.sh report` shows what SCO runs today against the list (ADR-011).
 - **Operators:** CSV `relatedImages` + `RELATED_IMAGE_<NAME>`, by digest. Never upstream tags.
 - **Crossplane (SCO):** install `stakater/<provider>` packages by digest. Air-gapped customers add an `ImageConfig` with `rewriteImage.prefix` to their mirror (Crossplane ≥ 1.20). This path is Proposed (ADR-005).
 
