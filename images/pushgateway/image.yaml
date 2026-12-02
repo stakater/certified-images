@@ -30,6 +30,19 @@ build:
   # so there is no JavaScript build.
   prefetch: '{"type": "gomod", "path": "."}'
 
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in golang.org/x/net, reported by trivy on
+      the first build (2026-12-02). Not fixed in v1.11.4, upstream's latest
+      release.
+    fixes: [CVE-2026-78661, CVE-2026-78669]
+    bumps:
+      - golang.org/x/net v0.58.0 -> v0.62.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
 # Differences from upstream's image, on purpose:
 #   - UBI minimal in place of upstream's busybox base, and USER 1001 in place
 #     of 65534 (nobody). The binary's path, /bin/pushgateway, the entrypoint,
