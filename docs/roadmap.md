@@ -257,6 +257,21 @@ nobody here built or scanned.*
 - **Open:** ⚠️ the engine's commit is identified, not tagged; the lockfile is
   ours; the CVE gate does not see the Rust crates (see the planning doc).
 
+**Story A.1 — one approved list of images, and SCO's images classified against it** 🔨 *(approved by the owner 2026-12-02: "go with your recommendation", that the list lives here; planning: [a1-approved-list](planning/a1-approved-list.md); decision: ADR-011; Jira SA-9802 and SA-9803 under epic SA-9801)*
+*As the team that releases a Stakater product, I want one list that says which
+image digests the product may ship, read by every check, so that an image
+nobody approved is stopped where it is added and not found by a customer.*
+- **Done:** `approved/images.yaml` exists with every image SCO should run that
+  can be approved today, pinned by digest; `approved/in-use/sco.yaml` gives
+  each of the 50 images in a `scobasic` install a group, a decision and where
+  it is tracked; `scripts/approved.sh check` answers for any reference, and
+  `lint` runs in `make verify`, each shown to fail on a broken input; the
+  report for SCO is in the PR.
+- **Why this exists:** each layer of SA-9801 needs the same answer, and
+  without one list each would keep its own copy.
+- **Next:** SA-9804, the pull-request check in SCO's catalog and compositions,
+  calls `approved.sh check`, in report mode first.
+
 **Story P.3 — MTO installs OpenCost from a mirror** 📝
 *As a customer with an air-gapped cluster, I want MTO to deploy OpenCost from my
 mirror, so that showback works without internet access.*
