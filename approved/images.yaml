@@ -1,0 +1,135 @@
+# The approved list of images for Stakater products (ADR-011).
+#
+# One entry per job. What is approved is a digest; the tags beside it are
+# labels for people. Every layer that asks "may this image be used?" reads this
+# file through scripts/approved.sh, and none keeps its own copy. Changing it is
+# a pull request here.
+#
+# Sources:
+#   redhat    Red Hat ships it: registry.redhat.io, registry.access.redhat.com
+#   factory   built here from images/<name>/: ghcr.io/stakater/ubi/<name>
+#   stakater  Stakater's own code: ghcr.io/stakater/...
+#
+# First version, 2026-12-02 (story A.1): container images for SCO. Crossplane
+# packages follow. Digests: factory, the newest published release on that day;
+# Red Hat, the manifest list Red Hat's catalog gave for the tag on that day.
+# What SCO runs today, and which entry each image moves to, is in
+# approved/in-use/sco.yaml.
+images:
+  # ---------------------------------------------------------------- Red Hat
+  - name: oc
+    purpose: The oc command line, for jobs and hooks (operator installs, certificate rotation). The one oc image for every chart (SA-9806).
+    source: redhat
+    repository: registry.redhat.io/openshift4/ose-cli-rhel9
+    dmap:
+      "sha256:29fe575e6e27351b2730622b16e668c10d5fe670e5939a4e9291538126896b0c": ["v4.22"]
+  - name: kube-rbac-proxy
+    purpose: Sidecar that puts Kubernetes authorisation in front of an operator's metrics endpoint.
+    source: redhat
+    repository: registry.redhat.io/openshift4/ose-kube-rbac-proxy-rhel9
+    dmap:
+      "sha256:fe804411633aefea64edd66dcb2d0b633cc8427a8ac8579e7b5165ee68090455": ["v4.22"]
+  - name: oauth-proxy
+    purpose: Sidecar that puts OpenShift login in front of a web UI.
+    source: redhat
+    repository: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9
+    dmap:
+      "sha256:29ad43e385865e326a21e929a2517f7e3c4306ea3f066a792abbac99a76fe5e7": ["v4.22"]
+  - name: ubi-micro
+    purpose: Base for small init containers and jobs that only copy or write files, in place of alpine and busybox (SA-9805).
+    source: redhat
+    repository: registry.access.redhat.com/ubi9/ubi-micro
+    dmap:
+      "sha256:dbd325b96bcd432dd42816d31412bdf1dc0fb973b79ed310344bc23c76c068db": ["latest on 2026-12-02"]
+  - name: ubi-minimal
+    purpose: Base for init containers and jobs that need more than ubi-micro has (a package's tools, a shell script with curl), in place of alpine and busybox (SA-9805).
+    source: redhat
+    repository: registry.access.redhat.com/ubi9/ubi-minimal
+    dmap:
+      "sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411": ["latest on 2026-12-02"]
+
+  # ---------------------------------------------------------------- factory
+  - name: crossplane
+    purpose: Crossplane core, which runs every composition, provider and function.
+    source: factory
+    repository: ghcr.io/stakater/ubi/crossplane
+    dmap:
+      "sha256:d11f5cfc734b9efc5c8a40c90c0e984d6d00feebd0255db1f49a65bdfad4970b": ["v2.5.0-5"]
+  - name: kcp
+    purpose: kcp, the control plane SCO's workspaces run on. Started by kcp-operator, not by a chart.
+    source: factory
+    repository: ghcr.io/stakater/ubi/kcp
+    dmap:
+      "sha256:2dfe6b6819ff81e97a2c2118b99a46f62206b8aab0ac2ab0aa18754b7763cdcc": ["v0.33.6-6"]
+  - name: kcp-operator
+    purpose: Deploys and runs kcp from RootShard and Shard resources.
+    source: factory
+    repository: ghcr.io/stakater/ubi/kcp-operator
+    dmap:
+      "sha256:7fce24ba6c97bc3a0cf1bd8a2e459c48e8146dbcf7c4ab6622dcf7e6df2f657e": ["v0.10.3-2"]
+  - name: etcd-druid
+    purpose: Runs the etcd clusters kcp stores its data in.
+    source: factory
+    repository: ghcr.io/stakater/ubi/etcd-druid
+    dmap:
+      "sha256:283572403d12f420b90a1d1e290e3489d230e1c1bca8a311454e14fdf529eeeb": ["v0.39.2-6"]
+  - name: etcd-wrapper
+    purpose: The etcd member etcd-druid runs. Started by etcd-druid, not by a chart.
+    source: factory
+    repository: ghcr.io/stakater/ubi/etcd-wrapper
+    dmap:
+      "sha256:3cfb55a6814ea43fd795bc472503a485111aa7721933f418e5dc72e1d288c1b5": ["v0.8.4-7"]
+  - name: etcd-backup-restore
+    purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
+    source: factory
+    repository: ghcr.io/stakater/ubi/etcd-backup-restore
+    dmap:
+      "sha256:896454b5e41cd23550eb6fbed4321c696f68d587edaf60a370050a57fc5befa4": ["v0.45.3-7"]
+  - name: cloudnative-pg
+    purpose: PostgreSQL operator that runs SCO's databases. Also the init container of every PostgreSQL pod it starts.
+    source: factory
+    repository: ghcr.io/stakater/ubi/cloudnative-pg
+    dmap:
+      "sha256:ad94fc8ff2f2096f5e1dd1c0599de6ad53ebc6ea31ef64b2adc5e117e9e6e306": ["v1.30.2-1"]
+  - name: openbao
+    purpose: Secrets manager (the open-source Vault fork).
+    source: factory
+    repository: ghcr.io/stakater/ubi/openbao
+    dmap:
+      "sha256:e03c3837072b42dcbb8d095936b13c67754f29d68c2f6a0b7b960d0229c8faba": ["v2.7.3-5"]
+  - name: netbird-management
+    purpose: NetBird control plane for SCO's private networks.
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird-management
+    dmap:
+      "sha256:8075724a8739f4cc2a2a22f91303c70ecf87b9acccd46d94da74606f41a72c5f": ["v0.84.0-7"]
+  - name: netbird-signal
+    purpose: NetBird signal server, which introduces peers to each other.
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird-signal
+    dmap:
+      "sha256:177644999b48704e5dee4e4b0bc0dab278cb6e55d4508207bb76abed4eafb379": ["v0.84.0-5"]
+  - name: netbird-relay
+    purpose: NetBird relay, which carries traffic between peers that cannot reach each other directly.
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird-relay
+    dmap:
+      "sha256:5267f42e982726ffed52c4e2586554ccac953c172db2dc97163f9ac918beec0a": ["v0.84.0-5"]
+  - name: pushgateway
+    purpose: Accepts metrics pushed by short-lived jobs.
+    source: factory
+    repository: ghcr.io/stakater/ubi/pushgateway
+    dmap:
+      "sha256:5913fed4a6abcfd2caba813eedb879921a99b1843ca3bc91a83ea53b40ac0313": ["v1.11.4-1"]
+
+  # --------------------------------------------------------------- Stakater
+  # Stakater's own images are added as their digests are read. Most of their
+  # packages are private and need read:packages (approved/in-use/sco.yaml
+  # shows them as pending until then). SA-9808 later requires them to be
+  # built through the factory's pipeline.
+  - name: reloader
+    purpose: Reloader v1, which restarts workloads when their ConfigMaps or Secrets change.
+    source: stakater
+    repository: ghcr.io/stakater/reloader
+    dmap:
+      "sha256:82c80a15fdba22f738642553159f9fb37baf9e4d1edfeb798e8c48d87767f410": ["v1.4.23"]
