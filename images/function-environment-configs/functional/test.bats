@@ -37,8 +37,9 @@ setup_file() {
     echo "no function-environment-configs pod in namespace $NS" >&2
     return 1
   fi
-  # Its "ok" line goes to the output, as it did before bats.
-  "$ROOT/scripts/functional-helper-function.sh" install "$HELPER" "$KCL" >&3
+  # Its "ok" line becomes a note: bats allows only its own case lines in TAP.
+  helper=$("$ROOT/scripts/functional-helper-function.sh" install "$HELPER" "$KCL")
+  echo "# ${helper#ok   - }" >&3
   apply_definitions
   kubectl wait compositeresourcedefinition.apiextensions.crossplane.io/envconfigsmokes.smoke.stakater.com \
     --for=condition=Established --timeout="${TIMEOUT}s" >/dev/null 2>&1 || {
