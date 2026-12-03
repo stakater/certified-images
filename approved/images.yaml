@@ -16,6 +16,8 @@
 # Red Hat, the digest the registry gave for the tag on that day. A Red Hat
 # image must also pass our gate (ADR-002 rev 13): oauth2-proxy had no fixable
 # finding by grype; hi/kubectl had 1 critical and 4 high, so it is not here.
+# hi/postgresql had no fixable critical or high finding by grype (2026-12-03);
+# trivy cannot read its OS, so grype is the gate for it.
 # What SCO runs today, and which entry each image moves to, is in
 # approved/in-use/sco.yaml.
 images:
@@ -30,6 +32,12 @@ images:
     repository: registry.access.redhat.com/hi/oauth2-proxy
     dmap:
       "sha256:a5a661ee4bc296bd64aee0f7e9112d8ac6a8561c08129196261ae870b2cd3d59": ["7.15.6 (latest on 2026-12-02)"]
+  - name: postgresql
+    purpose: One PostgreSQL server, for a product that needs a database and not an operator (MTO). SCO runs it under CloudNativePG.
+    source: redhat
+    repository: registry.access.redhat.com/hi/postgresql
+    dmap:
+      "sha256:03367bd6288c5fb4514cd87be7803f934876f7e0e8649987fe8d24d1e6ed704b": ["18 (18.7, latest on 2026-12-03)"]
   - name: ubi-micro
     purpose: Base for small init containers and jobs that only copy or write files, in place of alpine and busybox (SA-9805).
     source: redhat

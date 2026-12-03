@@ -30,9 +30,11 @@ images:
     group: open
     decision: build MTO's theme on top of the factory's Dex (its files only), so the binary is the factory's; until then keep MTO's image
   - reference: ghcr.io/stakater/public/mto/postgresql:18.2
-    usedBy: PostgreSQL (postgres.yaml sets no image; Bitnami chart 16.7.27, a Stakater-hosted copy of a third-party image)
-    group: open
-    decision: Red Hat's hardened PostgreSQL (hi/postgresql) was chosen for MTO (ADR-002 rev 11), but the Bitnami chart needs a Bitnami-layout image; moving means a chart change (CloudNativePG, as SCO, or another chart)
+    usedBy: PostgreSQL (postgres.yaml sets no image; Bitnami chart 16.7.27 running a copy of Docker's official postgres:18.2, Debian, amd64 only)
+    group: redhat
+    target: postgresql
+    decision: Red Hat's hardened PostgreSQL (ADR-002 rev 11), on mto-dependencies-operator's own chart in place of Bitnami's; upgraded in place on the same volume, with indexes rebuilt for the new C library's collation
+    tracking: "SA-9858, mto-dependencies-operator#42"
   - reference: quay.io/prometheus-operator/prometheus-config-reloader:v0.85.0
     usedBy: Prometheus server's reload sidecar (on in MTO's Prometheus)
     group: rebuild
