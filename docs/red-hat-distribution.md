@@ -26,6 +26,10 @@ pipeline-published setup A image from Red Hat's address has not been seen.
 
 ## The short answers
 
+*Reloader v2 (`reloader-operator`) was the worked example below. Its build left
+this repository on 2026-12-03 for the Reloader repository (ADR-006); its GHCR
+package and Red Hat listing stay, so the checks below still apply to it.*
+
 **Does a customer always pull from `registry.connect.redhat.com` in setup B?**
 That is the only address the catalog gives. ✅ Red Hat's catalog lists exactly
 one address for the image,

@@ -91,7 +91,7 @@ In `image.yaml`:
   run one in the namespace, pinned in `tools.env`. Only if the test truly
   cannot be written yet, set `test.functionalWaiver` in `image.yaml` with a
   reason and an `until` date at most 30 days ahead. See
-  `images/reloader-operator/functional/test.sh`.
+  `images/kubectl/functional/test.sh`.
 - `consumers`: the product(s) from admission (d).
 - Do not add `staging.visibility: public`. Staging is private by default;
   making an image public is the owner's decision. If the owner asks for it,

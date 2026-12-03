@@ -166,7 +166,9 @@ pushing it to Red Hat's registry, so that adding an image adds no secret.*
   address was refused ("unauthorized"), while Red Hat-hosted Stakater images
   pull with the same login. Certification and listing work; delivery to a
   customer is not proven. Cause unknown. This story is 🔨, not ✅, until that
-  pull works.
+  pull works. 2026-12-03: `images/reloader-operator` left this repository for
+  the Reloader repository (ADR-006); its GHCR package and Red Hat listing stay,
+  so the pull can still be checked against it.
 
 **Story V.1 — published images are re-scanned every day** 🔨 *(built; first scheduled run pending)* *(approved 2026-11-27; planning: [v1-rescan-and-autofix](planning/v1-rescan-and-autofix.md))*
 *As the factory team, I want every published image scanned daily and one issue

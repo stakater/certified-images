@@ -200,8 +200,8 @@ none. The pipeline keeps all setup A keys in one secret:
 
 ```json
 {
-  "6af9776fa950dc6dbfa4d693": { "name": "reloader-operator", "key": "<registry key>" },
-  "6b07595f3ecfc52e21d75e12": { "name": "opencost",          "key": "<registry key>" }
+  "6b07595f3ecfc52e21d75e12": { "name": "opencost",          "key": "<registry key>" },
+  "<component ID>":           { "name": "<image>",           "key": "<registry key>" }
 }
 ```
 
