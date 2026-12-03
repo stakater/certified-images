@@ -181,9 +181,11 @@ Rules for working with it:
 - Every image has a functional test of its main jobs, with a control (ADR-010).
   "It starts" is never enough to publish.
 - A functional test must fail without the thing it tests. The smoke test
-  checks this on every run: after the test passes, it replaces the image
-  under test, in place, with one that does nothing (UBI minimal) and runs
-  the test again, which must fail (T.2, SA-9845). For a Crossplane package
+  checks this on every run: after the test passes, it runs it a second time
+  on the same image, which must pass (a test may not depend on a clean
+  namespace), then replaces the image under test, in place, with one that
+  does nothing (UBI minimal) and runs the test again, which must fail (T.2,
+  SA-9845). For a Crossplane package
   the stand-in goes into its DeploymentRuntimeConfig. A test may use only
   `kubectl` and its own namespace.
 - Never say an image "works on OpenShift" on the strength of the smoke test.
