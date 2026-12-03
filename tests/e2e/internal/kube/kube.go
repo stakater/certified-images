@@ -15,6 +15,8 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/e2e-framework/klient/decoder"
 	"sigs.k8s.io/e2e-framework/klient/k8s"
 	"sigs.k8s.io/e2e-framework/klient/k8s/resources"
@@ -25,6 +27,13 @@ import (
 // WaitFor waits until obj matches, polling every 3 seconds.
 func WaitFor(r *resources.Resources, obj k8s.Object, timeout time.Duration, match func(k8s.Object) bool) error {
 	return wait.For(conditions.New(r).ResourceMatch(obj, match), wait.WithTimeout(timeout), wait.WithInterval(3*time.Second))
+}
+
+// RestrictedNamespace is a namespace that enforces restricted pod security, as
+// every test namespace does (ADR-010).
+func RestrictedNamespace(name string) *corev1.Namespace {
+	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name,
+		Labels: map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}}}
 }
 
 // Retry calls try until it returns nil, every 3 seconds, with the framework's
