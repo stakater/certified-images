@@ -24,7 +24,7 @@ ARG BASE_TAG=latest@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c42
 # prefetched from the Cargo.lock this image adds (ADR-003 decision 10).
 FROM docker.io/library/rust:${RUST_TAG} AS engine
 # The KCL version function-kcl's Go dependency expects (kcl-lang.io/lib).
-ARG KCL_VERSION=0.12.5
+ARG KCL_VERSION=0.13.2
 COPY src/_sources/kcl/ /kcl/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
@@ -50,9 +50,9 @@ RUN . /tmp/hermeto.env && \
 ########## build stage (not shipped): the function ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
 # renovate: datasource=github-tags depName=crossplane-contrib/function-kcl
-ARG UPSTREAM_VERSION=v0.12.3
-ARG UPSTREAM_COMMIT=edc874f1e300c42938d3926121c3411f042a69ef
-ARG KCL_VERSION=0.12.5
+ARG UPSTREAM_VERSION=v0.13.3
+ARG UPSTREAM_COMMIT=578692b39833f9600cae3a829721da786106d083
+ARG KCL_VERSION=0.13.2
 COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
@@ -96,8 +96,8 @@ RUN . /tmp/hermeto.env && \
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=github-tags depName=crossplane-contrib/function-kcl
-ARG UPSTREAM_VERSION=v0.12.3
-ARG UPSTREAM_COMMIT=edc874f1e300c42938d3926121c3411f042a69ef
+ARG UPSTREAM_VERSION=v0.13.3
+ARG UPSTREAM_COMMIT=578692b39833f9600cae3a829721da786106d083
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009): the commit of this repository that
 # built the image, when, and the digest of the base it sits on.

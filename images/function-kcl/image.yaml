@@ -12,7 +12,7 @@
 # Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-11-29:
 #   (a) no Red Hat image of it: ⚠️ not checked in Red Hat's catalog yet;
 #   (b) Apache-2.0;
-#   (c) maintained: v0.12.3 released 2026-08-29, last push 2026-11-28;
+#   (c) maintained: v0.13.3 is upstream's newest tag (checked 2026-12-02);
 #   (d) SCO deploys it (stated by the owner, 2026-11-29).
 kind: xpkg
 name: function-kcl
@@ -27,8 +27,8 @@ tags: [crossplane, function, composition, kcl, function-kcl]
 upstream:
   repo: https://github.com/crossplane-contrib/function-kcl
   # renovate: datasource=github-tags depName=crossplane-contrib/function-kcl
-  version: v0.12.3
-  commit: edc874f1e300c42938d3926121c3411f042a69ef   # tag must dereference to this (ADR-003)
+  version: v0.13.3
+  commit: 578692b39833f9600cae3a829721da786106d083   # tag must dereference to this (ADR-003)
   license: Apache-2.0
 
 # What kind of Crossplane package this is (scripts/check-package.sh,
@@ -44,15 +44,10 @@ build:
   extraSources:
     - path: _sources/kcl
       repo: https://github.com/kcl-lang/kcl
-      commit: 8867ec75a64beb038964b7db849d7e67dfdc002e
-      # function-kcl v0.12.3 uses kcl-lang.io/lib v0.12.5, which expects KCL
-      # 0.12.5. Looked at 2026-11-29.
-      untagged: >-
-        kcl-lang/kcl has no tag for any 0.12 version (its tags go from v0.11.2
-        to v0.13.0). This commit is "chore: bump workspace version to 0.12.5"
-        of 2026-08-29, the day kcl-lang.io/lib v0.12.5 was released. The build
-        fails unless the source's version is 0.12.5 and the Go module expects
-        v0.12.5. Re-check if upstream tags it.
+      # function-kcl v0.13.3 uses kcl-lang.io/lib v0.13.2, which expects KCL
+      # v0.13.2 (its install.go). That version is tagged. Looked at 2026-12-02.
+      version: v0.13.2
+      commit: d88ede7b57631d6b00826b2fa1461cbbab076a54
 
 # Differences from upstream's package, on purpose:
 #   - the KCL engine (libkcl.so) is built here and replaces the prebuilt one
@@ -103,23 +98,24 @@ deviations:
     reason: >-
       kcl-lang/kcl commits no Cargo.lock (it is in its .gitignore), so the
       versions of its Rust dependencies are recorded nowhere and Hermeto
-      cannot prefetch them. This adds one, made on 2026-11-29 with `cargo
-      generate-lockfile` (Rust 1.91) at the pinned commit: 541 packages.
+      cannot prefetch them. This adds one, made on 2026-12-02 with `cargo
+      generate-lockfile` (Rust 1.91) at the pinned commit (v0.13.2): 543 packages.
       ⚠️ These are the versions current that day, not necessarily the ones
       upstream compiled into its own libkcl.so. Regenerate only on purpose,
       and say so here.
     upstreamPR: none yet   # ask KCL to commit its lockfile; a person does that
   - patch: patches/0001-bump-vulnerable-go-modules.patch
     reason: >-
-      Fixable CRITICAL and HIGH vulnerabilities in six Go modules of the
-      function, reported by trivy and grype on the first complete build
-      (2026-11-29). Not fixed in v0.12.3, upstream's latest release.
-    fixes: [CVE-2026-100352, CVE-2026-100353, CVE-2026-100354, CVE-2026-116587, CVE-2026-32285, CVE-2026-63209, CVE-2026-78661, CVE-2026-78669, GO-2026-6612, GO-2026-6603, GO-2026-6611, GO-2026-6617, GO-2026-6610, GO-2026-6865, GO-2026-6355, GO-2026-6354, GHSA-6g7g-w4f8-9c9x, GHSA-mgcc-cww5-fp2q, GHSA-rj39-cv6w-8wv7]
+      Regenerated for v0.13.3 on 2026-12-02. v0.13.3 already carries fixed
+      versions of four of the six modules bumped for v0.12.3 (jsonparser,
+      kin-openapi, x/crypto, and compress up to v1.20.1). Still bumped: go-jose
+      v4.1.4 (CVE-2026-116587, fixed in v4.1.6, as for dex) and x/net v0.61.0
+      (CVE-2026-78661, fixed in v0.62.0, as for pushgateway). compress stays at
+      v1.20.2, the version the v0.12.3 deviation chose; ⚠️ whether v1.20.1
+      already has the fix is not checked, the CVE gate of this build shows it.
+    fixes: [CVE-2026-116587, CVE-2026-78661]
     bumps:
-      - github.com/buger/jsonparser v1.1.1 -> v1.1.2
-      - github.com/getkin/kin-openapi v0.147.0 -> v0.149.0
       - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
-      - github.com/klauspost/compress v1.18.5 -> v1.20.2
-      - golang.org/x/crypto v0.55.0 -> v0.58.0
-      - golang.org/x/net v0.58.0 -> v0.62.0
+      - github.com/klauspost/compress v1.20.1 -> v1.20.2
+      - golang.org/x/net v0.61.0 -> v0.62.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that

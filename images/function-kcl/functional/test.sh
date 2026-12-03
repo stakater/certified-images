@@ -20,8 +20,9 @@ set -euo pipefail
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
-# kcl-lang.io/lib v0.12.5, go/lib/linux-amd64/libkcl.so, as upstream ships it.
-UPSTREAM_ENGINE=843676129bf95d7a0dfe7eeb6939d2fd21b3f9217258ac45f414e7c6619dcecc
+# kcl-lang.io/lib v0.13.2, go/lib/linux-amd64/libkcl.so, as upstream ships it
+# (from the Go module proxy, 2026-12-02).
+UPSTREAM_ENGINE=a706336b3bc79fd3756371c48c11e39c681390c63791cf63f3c987b519e53abf
 
 cleanup() {
   kubectl -n "$NS" delete kclsmokes.smoke.stakater.com --all --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
