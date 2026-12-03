@@ -62,6 +62,10 @@ jobs:
         id: plan
         run: scripts/publish-plan.sh "$IMAGE_DIR" | tee -a "$GITHUB_OUTPUT"
 
+      - name: Start time
+        id: start
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Decide what this run publishes
         id: mode
         env:
@@ -198,6 +202,31 @@ jobs:
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
           cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
+
+      # T.2 step 6: a published release's test run goes into the test history
+      # (branch test-history; publish.yaml's record job pushes it).
+      - name: Record the run
+        id: record
+        if: ${{ steps.mode.outputs.stage == 'true' }}
+        env:
+          REF: ${{ steps.stage.outputs.ref }}
+          TAG: ${{ steps.release.outputs.tag }}
+          STARTED: ${{ steps.start.outputs.at }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          RECORD_TRIGGER=publish RECORD_REF="$REF" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" RECORD_COMMIT="$GITHUB_SHA" \
+            RECORD_STARTED="$STARTED" RECORD_RUN="$RUN_ID" \
+            scripts/test-record.sh "$IMAGE_DIR" ".ctx/$(basename "$IMAGE_DIR")/evidence" "$RUNNER_TEMP/records"
+          echo "name=record-$(basename "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the record for the record job
+        if: ${{ steps.mode.outputs.stage == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: ${{ runner.temp }}/records
+          retention-days: 7
 
       - name: Attest build provenance (staged image)
         if: ${{ steps.mode.outputs.stage == 'true' }}

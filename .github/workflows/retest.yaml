@@ -90,9 +90,40 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Start time
+        id: start
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Test the newest published release
         id: test
         run: scripts/retest-image.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" | tee -a "$GITHUB_OUTPUT"
+
+      # T.2 step 6: every re-test of a published release goes into the test
+      # history (branch test-history, pushed by the record job below).
+      - name: Record the run
+        if: ${{ steps.test.outputs.published == 'true' }}
+        env:
+          REF: ${{ steps.test.outputs.ref }}
+          DIGEST: ${{ steps.test.outputs.digest }}
+          TAG: ${{ steps.test.outputs.tag }}
+          RESULT: ${{ steps.test.outputs.result }}
+          STARTED: ${{ steps.start.outputs.at }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          exit_status=1
+          [ "$RESULT" != passed ] || exit_status=0
+          RECORD_TRIGGER=retest RECORD_REF="${REF%:*}@$DIGEST" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" \
+            RECORD_COMMIT="$GITHUB_SHA" RECORD_STARTED="$STARTED" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" \
+            scripts/test-record.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" "$RUNNER_TEMP/records"
+
+      - name: Keep the record for the record job
+        if: ${{ steps.test.outputs.published == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: record-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/records
+          retention-days: 7
 
       - name: Report (one issue per image that fails)
         if: ${{ steps.test.outputs.published == 'true' }}
@@ -108,3 +139,29 @@ jobs:
         run: |
           echo "::error title=Published image fails its tests::$IMAGE_DIR $TAG. See its issue."
           exit 1
+
+  # Adds every test's record to the history branch. The one job that may
+  # write: it runs no image and no test, and pushes only to test-history.
+  record:
+    needs: [list, test]
+    if: ${{ always() && needs.list.outputs.dirs != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # push to the test-history branch
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: record-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/records
+      - name: Push the records to test-history
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          [ -d "$RUNNER_TEMP/records" ] || { echo "No records."; exit 0; }
+          HISTORY_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            scripts/history-push.sh "$RUNNER_TEMP/records"

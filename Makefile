@@ -88,7 +88,7 @@ test-image: ## labels, /licenses, non-root, starts
 
 smoke: ## run the image as a pod on a throwaway local cluster under restricted pod security
 	@mkdir -p "$(CTX)/evidence"
-	bash -o pipefail -c 'ENGINE=$(ENGINE) scripts/smoke-kind.sh $(REF) $(IMAGE_DIR) 2>&1 | tee "$(CTX)/evidence/smoke.txt"'
+	bash -o pipefail -c 'ENGINE=$(ENGINE) SMOKE_PLATFORM_OUT="$(CTX)/evidence/platform.json" scripts/smoke-kind.sh $(REF) $(IMAGE_DIR) 2>&1 | tee "$(CTX)/evidence/smoke.txt"'
 
 test-result: ## what was tested, as an in-toto test-result predicate (needs test-image and smoke first)
 	ENGINE=$(ENGINE) scripts/test-result.sh $(IMAGE_DIR) "$(CTX)/evidence" "$(RUN_URL)"

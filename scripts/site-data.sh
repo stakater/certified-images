@@ -16,8 +16,11 @@
 #     its signature and its signed SBOMs (cosign), and a scan of it for
 #     vulnerabilities of every severity (trivy), all with the pinned tools
 #
+#   - the test history (branch test-history, T.2 step 6): every recorded
+#     publish and re-test run, with its platform and cases
+#
 # Also writes <out-dir>/details/<name>.json (configuration, SBOM packages, scan
-# findings) and <out-dir>/sbom/<name>.<kind>.spdx.json (the signed SBOMs, for
+# findings, test history) and <out-dir>/sbom/<name>.<kind>.spdx.json (the signed SBOMs, for
 # download).
 #
 # An image that is not declared public (staging.visibility) is left out.
@@ -25,7 +28,8 @@
 # favourable answer: nothing is "verified" or "listed" unless it was seen.
 #
 # SITE_OFFLINE=1 skips the registry, GitHub and Red Hat (the unit tests).
-# SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_EXTERNAL point at other inputs.
+# SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_EXTERNAL point at other inputs;
+# SITE_HISTORY_DIR at a checkout of the history branch (read even offline).
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -245,6 +249,50 @@ details() {
   printf '%s\n' "$summary"
 }
 
+# The test history (T.2 step 6): the branch test-history, as written by
+# scripts/history-push.sh. "unknown" when it cannot be read, so the site never
+# shows a release as tested because a history was missing.
+HISTORY=${SITE_HISTORY_DIR:-}
+if [ -z "$HISTORY" ] && [ "$offline" = false ]; then
+  if git -C "$ROOT" fetch -q --depth 1 origin test-history 2>/dev/null; then
+    HISTORY="$work/history"
+    mkdir -p "$HISTORY"
+    git -C "$ROOT" archive FETCH_HEAD | tar -x -C "$HISTORY"
+  fi
+fi
+HISTORY_DAYS=${SITE_HISTORY_DAYS:-90}
+
+# history_of <name>: prints {summary, runs}. runs: the image's recorded runs of
+# the last HISTORY_DAYS days, newest first, each its started.json and
+# finished.json merged, with its cases. summary: the last run, and the runs and
+# failures of the last 30 days.
+history_of() {
+  local name=$1 run
+  if [ -z "$HISTORY" ] || [ ! -d "$HISTORY" ]; then
+    echo '{"summary":{"status":"unknown"},"runs":[]}'
+    return
+  fi
+  : >"$work/runs.jsonl"
+  for run in "$HISTORY/runs/$name"/*/; do
+    [ -f "${run}started.json" ] && [ -f "${run}finished.json" ] || continue
+    jq -c -n --slurpfile s "${run}started.json" --slurpfile f "${run}finished.json" \
+      --slurpfile c <(if [ -f "${run}cases.json" ]; then cat "${run}cases.json"; else echo '[]'; fi) '
+      $s[0] + { finished: $f[0].timestamp, passed: $f[0].passed, result: $f[0].result,
+                platform: ($f[0].metadata // {platform: "unknown"}), cases: $c[0] }' \
+      >>"$work/runs.jsonl" 2>/dev/null || continue
+  done
+  jq -cs --argjson now "$(date +%s)" --argjson days "$HISTORY_DAYS" '
+    map(select(.timestamp >= ($now - $days * 86400))) | sort_by(-.timestamp) as $runs
+    | [ $runs[] | select(.timestamp >= ($now - 30 * 86400)) ] as $month
+    | { summary: (if ($runs | length) == 0 then { status: "none" } else
+          { status: "recorded",
+            last: ($runs[0] | del(.cases) + { passedCases: ([.cases[] | select(.result == "passed")] | length),
+                                              totalCases: (.cases | length) }),
+            runs30: ($month | length),
+            failures30: ([ $month[] | select(.passed | not) ] | length) } end),
+        runs: $runs }' "$work/runs.jsonl"
+}
+
 : >"$work/images.jsonl"
 for dir in "$IMAGES"/*/; do
   dir=${dir%/}
@@ -274,6 +322,9 @@ for dir in "$IMAGES"/*/; do
   scan=$(details "$name" "$repo" "$(printf '%s' "$rels" | jq -r '.[0].digest // ""')")
   container=$(jq -c '.container | if . == null then null else {architecture, size, created} end' "$OUT/details/$name.json")
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
+  hist=$(history_of "$name")
+  jq --argjson runs "$(printf '%s' "$hist" | jq -c .runs)" '. + {history: $runs}' "$OUT/details/$name.json" >"$work/details.json" &&
+    mv "$work/details.json" "$OUT/details/$name.json"
   printf '%s' "$json" | jq -c \
     --arg repo "$repo" \
     --arg base "$base_registry/$base_image" --arg base_digest "${base_tag#*@}" \
@@ -281,7 +332,8 @@ for dir in "$IMAGES"/*/; do
     --arg functional "$(functional_text "$dir")" \
     --argjson stacks "$stacks" --argjson redhat "$redhat" \
     --argjson releases "$rels" --argjson findings "$found" \
-    --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" '
+    --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" \
+    --argjson tests "$(printf '%s' "$hist" | jq -c .summary)" '
     { name, displayName, summary, description,
       tags: (.tags // []),
       repository: $repo,
@@ -292,7 +344,7 @@ for dir in "$IMAGES"/*/; do
       toolchain: (if $go == "" then null else ("Go " + $go) end),
       checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end) },
       stacks: $stacks, redhat: $redhat, releases: $releases, findings: $findings,
-      scan: $scan, container: $container, signature: $signature }' >>"$work/images.jsonl"
+      scan: $scan, container: $container, signature: $signature, tests: $tests }' >>"$work/images.jsonl"
 done
 [ -s "$work/images.jsonl" ] || die "no image under $IMAGES is declared public; the site would be empty"
 

@@ -81,3 +81,30 @@ jobs:
       image-dir: ${{ matrix.dir }}
       publish: true
     secrets: inherit
+
+  # Adds each published release's test record to the history branch
+  # (T.2 step 6). The one job that may write: it runs no image and no test,
+  # and pushes only to test-history.
+  record:
+    needs: [changed, publish]
+    if: ${{ always() && needs.changed.outputs.dirs != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # push to the test-history branch
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: record-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/records
+      - name: Push the records to test-history
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          [ -d "$RUNNER_TEMP/records" ] || { echo "No records."; exit 0; }
+          HISTORY_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            scripts/history-push.sh "$RUNNER_TEMP/records"

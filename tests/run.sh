@@ -1381,6 +1381,13 @@ expect_pass "test-result: nothing failed and nothing is invented" trq "$d" '(.fa
 expect_pass "test-result: it says where the run can be read" trq "$d" '.url == "https://example.test/run/1"'
 expect_pass "test-result: it names what the tests were, with checksums" \
   trq "$d" '[.configuration[] | select(.name == "images/example/functional/test.sh") | .digest.sha256 | test("^[a-f0-9]{64}$")] == [true]'
+expect_pass "test-result: without a platform file, the platform is unknown" trq "$d" '."x-stakater-platform".platform == "unknown"'
+d=$(tr_case bats) && printf '@test "x" { true; }\n' >"$d/images/example/functional/test.bats" &&
+  printf '{"platform":"kind","kubernetes-version":"v1.36.4"}' >"$d/evidence/platform.json"
+expect_pass "test-result: a bats test's cases file is named with its checksum (T.2)" \
+  bash -c "scripts/test-result.sh '$d/images/example' '$d/evidence' >/dev/null && jq -e '[.configuration[].name] | index(\"images/example/functional/test.bats\")' '$d/evidence/test-result.json' >/dev/null"
+expect_pass "test-result: it says the platform it ran on (T.2 step 6)" \
+  trq "$d" '."x-stakater-platform".platform == "kind" and ."x-stakater-platform"."kubernetes-version" == "v1.36.4"'
 d=$(tr_case waived) && rm -rf "$d/images/example/functional" && awk '{ print } /^  command: \["--help"\]/ { print "  functionalWaiver:"; print "    reason: needs two peers"; print "    until: 2026-12-20" }' "$d/images/example/image.yaml" >"$d/x" && mv "$d/x" "$d/images/example/image.yaml"
 expect_pass "test-result: an image under a waiver still gets a predicate" tr_run "$d"
 expect_pass "test-result: and the result says WARNED, naming the waiver" \
@@ -1746,6 +1753,128 @@ expect_pass "site-data: an image used from elsewhere keeps its hand-written fiel
 mkdir -p "$SD/broken/images/bad" "$SD/broken/out" && printf 'kind: container\nname: [unclosed\n' >"$SD/broken/images/bad/image.yaml"
 expect_fail "site-data: a manifest that cannot be read fails, the image is not skipped" "bad" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/broken/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/broken/out"
+
+# Test history (T.2 step 6): with a history checkout, the last run and the
+# runs of the last days are shown; a missing history is unknown, never passing.
+HIST="$SD/history/runs/pub"
+mkdir -p "$HIST/a" "$HIST/b" "$HIST/old"
+now=$(date +%s)
+printf '{"timestamp":%s,"image":"pub","trigger":"publish","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 7200)) >"$HIST/a/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind","kubernetes-version":"v1.36.4"}}' $((now - 7000)) >"$HIST/a/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"}]' >"$HIST/a/cases.json"
+printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 600)) >"$HIST/b/started.json"
+printf '{"timestamp":%s,"passed":false,"result":"FAILURE","metadata":{"platform":"openshift","openshift-version":"4.20.3","kubernetes-version":"v1.33.5"}}' $((now - 500)) >"$HIST/b/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"},{"name":"functional: stores","result":"failed"}]' >"$HIST/b/cases.json"
+printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"x@sha256:aa"}' $((now - 200 * 86400)) >"$HIST/old/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 200 * 86400)) >"$HIST/old/finished.json"
+mkdir -p "$SD/out-h"
+expect_pass "site-data: with a history, it writes catalog.json" \
+  env SITE_HISTORY_DIR="$SD/history" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-h"
+sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
+expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
+  sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
+expect_pass "site-data: runs and failures of the last 30 days are counted; older runs are not" \
+  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 2 and .tests.failures30 == 1'
+expect_pass "site-data: the details hold the runs of the kept period, newest first, with their cases" \
+  jq -e '(.history | length) == 2 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+expect_pass "site-data: an image with no recorded run says none, not passed" \
+  sdh '.images[] | select(.name=="listed") | .tests.status == "none" and (.tests | has("last") | not)'
+expect_pass "site-data: without a history (offline), the tests are unknown" \
+  sdq '[.images[].tests.status] == ["unknown","unknown"]'
+
+# ------------------------------------------------- platform-info.sh
+# What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
+PI="$TMP/platform"
+mkdir -p "$PI/bin"
+cat >"$PI/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+[ "${STUB_CLUSTER:-}" = down ] && exit 1
+case "$*" in
+  "version -o json") echo '{"serverVersion":{"gitVersion":"v1.36.4"}}' ;;
+  "get nodes -o json") echo '{"items":[{"status":{"nodeInfo":{"architecture":"amd64","osImage":"Debian GNU/Linux 12"}}}]}' ;;
+  "get clusterversion version"*) [ "${STUB_CLUSTER:-}" = openshift ] && printf '4.20.3' || exit 1 ;;
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/usr/bin/env bash\necho "kind v0.32.0 go1.26 linux/amd64"\n' >"$PI/bin/kind"
+chmod +x "$PI/bin/kubectl" "$PI/bin/kind"
+pinfo() { PATH="$PI/bin:$PATH" scripts/platform-info.sh "$@"; }
+pi_is() { # <jq filter> <args...>
+  local filter=$1 out
+  shift
+  out=$(pinfo "$@") || return 1
+  printf '%s' "$out" | jq -e "$filter" >/dev/null || {
+    echo "got $out"
+    return 1
+  }
+}
+expect_pass "platform-info: a kind cluster is kind, with kind's version, node image and the Kubernetes version" \
+  pi_is '.platform == "kind" and ."kind-version" == "v0.32.0" and ."node-image" == "kindest/node:v1.36.4" and ."kubernetes-version" == "v1.36.4" and .arch == "amd64"' --kind kindest/node:v1.36.4
+expect_pass "platform-info: a cluster with a ClusterVersion is OpenShift, with its version" \
+  env STUB_CLUSTER=openshift bash -c "PATH='$PI/bin:$PATH' scripts/platform-info.sh | jq -e '.platform == \"openshift\" and .\"openshift-version\" == \"4.20.3\" and (has(\"kind-version\") | not)'"
+expect_pass "platform-info: any other cluster is kubernetes, never kind" \
+  pi_is '.platform == "kubernetes" and (has("kind-version") | not)'
+expect_fail "platform-info: a cluster that cannot be read fails, and no platform is guessed" "cannot read" \
+  env STUB_CLUSTER=down PATH="$PI/bin:$PATH" scripts/platform-info.sh --kind kindest/node:v1.36.4
+
+# ---------------------------------------------------- test-record.sh
+# One run written down (T.2 step 6): cases from the logs only.
+TR="$TMP/test-record"
+mkdir -p "$TR/pass" "$TR/fail" "$TR/none" "$TR/out"
+printf 'ok   - labels match\n' >"$TR/pass/test-image.txt"
+printf 'ok   - Ready\nok   - functional: stores a row\n' >"$TR/pass/smoke.txt"
+printf '{"platform":"kind","kubernetes-version":"v1.36.4"}' >"$TR/pass/platform.json"
+printf 'ok   - Ready\nFAIL - functional: stores a row\n' >"$TR/fail/test.log"
+rec() { # <evidence> <exit>
+  RECORD_TRIGGER=retest RECORD_REF=ghcr.io/stakater/ubi/x@sha256:aa RECORD_EXIT=$2 RECORD_RUN="$(basename "$1")" RECORD_STARTED=1764770000 \
+    scripts/test-record.sh images/x "$1" "$TR/out" >/dev/null
+}
+trec() { jq -e "$2" "$TR/out/x/"*"-$1/$3" >/dev/null; } # trec <run> <filter> <file>
+expect_pass "test-record: writes a record" rec "$TR/pass" 0
+expect_pass "test-record: a passing run is SUCCESS, with its platform" \
+  trec pass '.passed == true and .result == "SUCCESS" and .metadata."kubernetes-version" == "v1.36.4"' finished.json
+expect_pass "test-record: every ok line is a passed case, named by its log" \
+  trec pass '. == [{"result":"passed","name":"test-image: labels match"},{"result":"passed","name":"smoke: Ready"},{"result":"passed","name":"smoke: functional: stores a row"}]' cases.json
+expect_pass "test-record: started.json says which image, digest and why" \
+  trec pass '.image == "x" and .trigger == "retest" and .ref == "ghcr.io/stakater/ubi/x@sha256:aa" and .timestamp == 1764770000' started.json
+expect_pass "test-record: writes a failing re-test's record" rec "$TR/fail" 1
+expect_pass "test-record: a FAIL line is a failed case and the run is FAILURE" \
+  trec fail '.passed == false and .result == "FAILURE"' finished.json
+expect_pass "test-record: the failed case is named" trec fail 'map(select(.result == "failed")) | .[0].name == "smoke: functional: stores a row"' cases.json
+expect_pass "test-record: without a platform file the platform is unknown" trec fail '.metadata.platform == "unknown"' finished.json
+expect_pass "test-record: writes a record when the logs are missing" rec "$TR/none" 0
+expect_pass "test-record: no log means FAILURE with no cases, even with exit 0" \
+  bash -c "jq -e '.passed == false' '$TR/out/x/'*'-none/finished.json' >/dev/null && jq -e 'length == 0' '$TR/out/x/'*'-none/cases.json' >/dev/null"
+expect_pass "test-record: a non-zero exit is FAILURE even when every line passed" \
+  bash -c "mkdir -p '$TR/exit' && cp '$TR/pass/'* '$TR/exit/' && RECORD_TRIGGER=publish RECORD_REF=r@sha256:aa RECORD_EXIT=1 RECORD_RUN=exit scripts/test-record.sh images/x '$TR/exit' '$TR/out' >/dev/null && jq -e '.passed == false' '$TR/out/x/'*'-exit/finished.json' >/dev/null"
+expect_fail "test-record: a reference without a digest is refused" "digest" \
+  env RECORD_TRIGGER=retest RECORD_REF=ghcr.io/stakater/ubi/x:v1 scripts/test-record.sh images/x "$TR/pass" "$TR/out"
+expect_fail "test-record: an unknown trigger is refused" "publish or retest" \
+  env RECORD_TRIGGER=nightly RECORD_REF=r@sha256:aa scripts/test-record.sh images/x "$TR/pass" "$TR/out"
+
+# ---------------------------------------------------- history-push.sh
+# Records only ever added, also when someone else pushed first.
+HP="$TMP/history-push"
+mkdir -p "$HP/r1/x/run1" "$HP/r2/x/run2" "$HP/r3/y/run3"
+for r in r1/x/run1 r2/x/run2 r3/y/run3; do echo '{}' >"$HP/$r/started.json"; done
+git init -q --bare "$HP/remote.git"
+hpush() { HISTORY_URL="$HP/remote.git" scripts/history-push.sh "$1" >/dev/null; }
+hp_files() { git --git-dir="$HP/remote.git" ls-tree -r --name-only test-history 2>/dev/null | sort | tr '\n' ' '; }
+expect_pass "history-push: creates the branch with the first record" \
+  bash -c "HISTORY_URL='$HP/remote.git' scripts/history-push.sh '$HP/r1' >/dev/null && [ \"\$(git --git-dir='$HP/remote.git' ls-tree -r --name-only test-history)\" = runs/x/run1/started.json ]"
+expect_pass "history-push: a second push adds, and keeps the first" \
+  bash -c "HISTORY_URL='$HP/remote.git' scripts/history-push.sh '$HP/r2' >/dev/null && git --git-dir='$HP/remote.git' ls-tree -r --name-only test-history | grep -c started.json | grep -qx 2"
+expect_pass "history-push: pushing a record that is there already changes nothing" \
+  bash -c "before=\$(git --git-dir='$HP/remote.git' rev-parse test-history) && [ -n \"\$before\" ] && HISTORY_URL='$HP/remote.git' scripts/history-push.sh '$HP/r1' | grep -q 'already on' && [ \"\$(git --git-dir='$HP/remote.git' rev-parse test-history)\" = \"\$before\" ]"
+# Someone else's record lands between our fetch and our push: simulated by a
+# remote whose pre-receive refuses the first push, as a moved branch would.
+cp -R "$HP/remote.git" "$HP/race.git"
+printf '#!/bin/sh\n[ -f "%s/once" ] && exit 0\ntouch "%s/once"; exit 1\n' "$HP" "$HP" >"$HP/race.git/hooks/pre-receive"
+chmod +x "$HP/race.git/hooks/pre-receive"
+expect_pass "history-push: a refused push is fetched and retried, and no record is lost" \
+  bash -c "HISTORY_URL='$HP/race.git' scripts/history-push.sh '$HP/r3' 2>/dev/null | grep -q added && git --git-dir='$HP/race.git' ls-tree -r --name-only test-history | grep -c started.json | grep -qx 3"
+expect_fail "history-push: an unreachable history fails" "cannot reach" \
+  env HISTORY_URL="$HP/nowhere.git" scripts/history-push.sh "$HP/r3"
 
 # ---------------------------------------------------------- approved list
 # ADR-011: one list of approved digests, and per product what runs today.
