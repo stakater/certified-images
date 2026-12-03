@@ -109,7 +109,8 @@ custom=false
 # Crossplane installs it. scripts/xpkg-smoke.sh does that for every package.
 KIND=$(printf '%s' "$JSON" | jq -r '.kind // ""')
 if [ "$custom" = false ] && [ "$KIND" = xpkg ]; then
-  DEPLOY="$(dirname "$0")/xpkg-smoke.sh"
+  # SMOKE_XPKG_SCRIPT is for tests/run.sh only, which has no Crossplane.
+  DEPLOY="${SMOKE_XPKG_SCRIPT:-$(dirname "$0")/xpkg-smoke.sh}"
   CLEANUP="$(dirname "$0")/xpkg-smoke-cleanup.sh"
   custom=true
 fi
@@ -360,6 +361,15 @@ if [ "$custom" = false ]; then
   echo "ok   - asked to stop, it stopped within ${limit}s (${took}s)"
 fi
 
+wait_until_replaced() { # until no running pod in the namespace runs the image under test
+  local deadline=$(($(date +%s) + TIMEOUT))
+  while [ -n "$(kubectl -n "$NS" get pods -o json | jq -r --arg ref "$REF" \
+    '.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running") | select([.spec.containers[].image] | index($ref)) | .metadata.name')" ]; do
+    [ "$(date +%s)" -lt "$deadline" ] || fail "mutation: pods still run the image under test ${TIMEOUT}s after it was replaced"
+    sleep 2
+  done
+}
+
 # Mutation (story T.2 step 1, Jira SA-9845): the functional test must fail when
 # the image does nothing. A test that passes either way proves nothing, and a
 # test can drift into that state unnoticed; so this is checked on every run,
@@ -367,13 +377,30 @@ fi
 # fixture left as it was, by UBI minimal (UBI_MINIMAL_IMAGE in tools.env),
 # which runs nothing the test expects, and the functional test runs again with
 # it as TEST_IMAGE. No vendor we read does this (docs/references.md §10).
-if [ -d "$DIR/functional" ] && [ "$KIND" = xpkg ]; then
-  # Crossplane manages a package's deployment and would put the image back.
-  echo "note - mutation check not run for Crossplane packages yet (T.2 step 1 follow-up, SA-9845)"
-elif [ -d "$DIR/functional" ]; then
+if [ -d "$DIR/functional" ]; then
   MUTANT=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
   echo "--- mutation: the functional test again, with the image replaced by one that does nothing"
-  if [ "$custom" = false ]; then
+  if [ "$KIND" = xpkg ]; then
+    # Crossplane owns a package's deployment and would put the image back, but
+    # it builds that deployment from the DeploymentRuntimeConfig the package
+    # smoke test made (scripts/xpkg-smoke.sh). The stand-in goes there, with
+    # Recreate, and Crossplane rolls the package pod itself.
+    drc=$(kubectl get deploymentruntimeconfig.pkg.crossplane.io "xpkg-smoke-$NAME" -o json 2>/dev/null) ||
+      fail "mutation: no DeploymentRuntimeConfig xpkg-smoke-$NAME to give the stand-in to"
+    jq --arg ref "$REF" --arg mutant "$MUTANT" '
+      .spec.deploymentTemplate.spec.template.spec.containers |= map(if .image == $ref then .image = $mutant else . end)
+      | .spec.deploymentTemplate.spec.strategy = { type: "Recreate" }' <<<"$drc" |
+      kubectl replace -f - >/dev/null || fail "mutation: could not give the stand-in to the package's runtime config"
+    # Crossplane re-renders the package's deployment from the runtime config
+    # only when it reconciles the package again; deleting the deployment it
+    # owns makes it do so now (seen on kind, 2026-12-03: changing the config
+    # alone left the pod running the image under test for minutes).
+    for d in $(kubectl -n "$NS" get deployments -o json | jq -r --arg ref "$REF" \
+      '.items[] | select([.spec.template.spec.containers[].image] | index($ref)) | .metadata.name'); do
+      kubectl -n "$NS" delete deployment "$d" --wait=false >/dev/null || fail "mutation: could not delete the package's deployment $d"
+    done
+    wait_until_replaced
+  elif [ "$custom" = false ]; then
     # The generic pod is gone after the shutdown check: run it again, same
     # spec, with the stand-in.
     (REF=$MUTANT render) | kubectl -n "$NS" apply -f - >/dev/null || fail "mutation: could not start the stand-in pod"
@@ -393,12 +420,7 @@ elif [ -d "$DIR/functional" ]; then
     [ "$(jq '.items | length' <<<"$replaced")" -gt 0 ] ||
       fail "mutation: nothing in the namespace runs the image under test, so it cannot be replaced (does the deploy script use TEST_IMAGE?)"
     kubectl -n "$NS" replace -f - <<<"$replaced" >/dev/null || fail "mutation: could not replace the image under test"
-    deadline=$(($(date +%s) + TIMEOUT))
-    while [ -n "$(kubectl -n "$NS" get pods -o json | jq -r --arg ref "$REF" \
-      '.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running") | select([.spec.containers[].image] | index($ref)) | .metadata.name')" ]; do
-      [ "$(date +%s)" -lt "$deadline" ] || fail "mutation: pods still run the image under test ${TIMEOUT}s after it was replaced"
-      sleep 2
-    done
+    wait_until_replaced
   fi
   if TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest" >/dev/null 2>&1; then
     fail "mutation: the functional test passes even when the image does nothing (replaced by $MUTANT): it does not test the image"
