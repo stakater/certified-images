@@ -246,6 +246,16 @@ images:
     decision: the factory's build, on OpenShift and vanilla Kubernetes alike. Red Hat's Vector is part of OpenShift Logging, for a different purpose, and cannot be used for SCO's audit pipeline. Decided by the owner 2026-12-02
     tracking: "hardened-images#122, SA-9832"
 
+  # ------------------------------------------ Crossplane packages (first)
+  # The 76 packages of the capture are classified next; function-kcl first,
+  # because the factory now builds the version SCO runs.
+  - reference: xpkg.upbound.io/crossplane-contrib/function-kcl:v0.13.3
+    usedBy: crossplane-function-kcl chart (the KCL composition function)
+    group: factory
+    target: function-kcl
+    decision: use the factory's build (same version, v0.13.3, with its KCL engine built from source). Its alpine init container goes with it (SA-9805)
+    tracking: SA-9807
+
   # ---------------------------------- helpers: sidecars, init, jobs (9)
   - reference: quay.io/redhat-cop/kube-rbac-proxy:v0.11.0
     usedBy: cert-utils, group-sync and volume-expander charts (sidecar for metrics)
@@ -266,13 +276,15 @@ images:
     tracking: SA-9830
   - reference: quay.io/openshift/origin-cli:4.20.0
     usedBy: operators-installer chart, in 8 operator charts (install-plan approver, a bash loop around oc get and oc patch)
-    group: rebuild
-    decision: one kubectl image with a shell, built by the factory; the script works with kubectl unchanged. Red Hat's ose-cli needs a login, and hi/kubectl has no shell and failed our gate
+    group: factory
+    target: kubectl
+    decision: the factory's kubectl image (bash, grep, awk); the script works with kubectl in place of oc. Red Hat's ose-cli needs a login, and hi/kubectl has no shell and failed our gate
     tracking: "hardened-images#133, SA-9806"
   - reference: registry.redhat.io/openshift4/ose-cli-rhel9:v4.22
     usedBy: openbao chart (hourly certificate rotation job, a bash loop around oc)
-    group: rebuild
-    decision: the same kubectl image; ose-cli-rhel9 needs a Red Hat login, which a vanilla Kubernetes cluster does not have
+    group: factory
+    target: kubectl
+    decision: the factory's kubectl image; ose-cli-rhel9 needs a Red Hat login, which a vanilla Kubernetes cluster does not have
     tracking: "hardened-images#133, SA-9806"
   - reference: docker.io/amazon/aws-cli:2.27.50
     usedBy: sco-audit chart (a job that learns each AWS account's ID)
