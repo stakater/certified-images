@@ -93,6 +93,12 @@ expect_fail "actionlint rejects a bad workflow" "bad.yaml" \
   make -s lint-workflows WORKFLOWS="$FIX/bad/workflows/bad.yaml"
 expect_fail "renovate validator rejects a bad config" "" \
   make -s check-renovate RENOVATE_CONFIG="$FIX/bad/renovate.json"
+# tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
+# formatted and passes a string to %d.
+expect_fail "gofmt rejects a badly formatted Go file" "bad.go" \
+  make -s lint-go GO_DIR="$FIX/bad/go"
+expect_fail "go vet rejects a wrong format verb" "format %d" \
+  make -s lint-go GO_DIR="$FIX/bad/go" GOFMT=0
 
 # --------------------------------------------------------- check-image.sh
 expect_pass "check-image: good fixture passes" scripts/check-image.sh "$FIX/image-good"

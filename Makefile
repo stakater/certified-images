@@ -20,14 +20,14 @@ IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows check-renovate check-images check-approved test \
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-go check-renovate check-images check-approved e2e test \
         test-result \
 	build test-image scan preflight image test-hermetic publish-rehearsal smoke test-smoke stack site
 
 verify: lint check-renovate check-images check-approved test ## run every check
 	@echo "verify: all checks passed"
 
-lint: lint-containerfiles lint-shell lint-workflows
+lint: lint-containerfiles lint-shell lint-workflows lint-go
 
 lint-containerfiles: ## hadolint on every Containerfile
 	@test -n "$(CONTAINERFILES)" || { echo "lint-containerfiles: no Containerfiles found" >&2; exit 1; }
@@ -43,6 +43,15 @@ lint-workflows: ## actionlint on GitHub workflows
 
 check-renovate: ## renovate-config-validator, strict (fails on config that needs migrating)
 	$(RUN) --entrypoint renovate-config-validator $(RENOVATE_IMAGE) --strict $(RENOVATE_CONFIG)
+
+GO_DIR ?= tests/e2e
+GOFMT ?= 1
+lint-go: ## gofmt and go vet on the Go tests (tests/e2e, ADR-010 decision 10)
+	$(RUN) -w /work/$(GO_DIR) -e GOTOOLCHAIN=local -e GOFLAGS=-mod=readonly -e GOFMT=$(GOFMT) \
+	  $(GO_IMAGE) sh -c 'if [ "$$GOFMT" = 1 ] && [ -n "$$(gofmt -l .)" ]; then echo "gofmt: not formatted: $$(gofmt -l .)" >&2; exit 1; fi; go vet ./...'
+
+e2e: ## payload and upgrade tests on a throwaway kind cluster (scripts/e2e.sh)
+	ENGINE=$(ENGINE) scripts/e2e.sh
 
 check-approved: ## the approved list and each product's in-use file (scripts/approved.sh lint, ADR-011)
 	ENGINE=$(ENGINE) scripts/approved.sh lint
