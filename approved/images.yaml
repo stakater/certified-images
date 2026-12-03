@@ -10,8 +10,9 @@
 #   factory   built here from images/<name>/: ghcr.io/stakater/ubi/<name>
 #   stakater  Stakater's own code: ghcr.io/stakater/...
 #
-# First version, 2026-12-02 (story A.1): container images for SCO. Crossplane
-# packages follow. Digests: factory, the newest published release on that day;
+# First version, 2026-12-02 (story A.1): container images for SCO, and
+# function-kcl (2026-12-03), the first Crossplane package. The other packages
+# follow. Digests: factory, the newest published release on that day;
 # Red Hat, the digest the registry gave for the tag on that day. A Red Hat
 # image must also pass our gate (ADR-002 rev 13): oauth2-proxy had no fixable
 # finding by grype; hi/kubectl had 1 critical and 4 high, so it is not here.
@@ -115,6 +116,19 @@ images:
     repository: ghcr.io/stakater/ubi/pushgateway
     dmap:
       "sha256:5913fed4a6abcfd2caba813eedb879921a99b1843ca3bc91a83ea53b40ac0313": ["v1.11.4-1"]
+
+  - name: kubectl
+    purpose: kubectl with bash, grep, sed and awk, for jobs and hooks that script against the Kubernetes API. The one image for what used oc (SA-9806); pulls without a login.
+    source: factory
+    repository: ghcr.io/stakater/ubi/kubectl
+    dmap:
+      "sha256:1f024ac7df49104f3a002e47c40b70c2d7202296fd4dad169dc7bee7d7d5e5c5": ["v1.37.3-1"]
+  - name: function-kcl
+    purpose: Crossplane composition function that runs KCL programs, with its KCL engine built here (a Crossplane package, kind xpkg).
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-kcl
+    dmap:
+      "sha256:10e70372175d4d01733b7120d8b81bc5fdbaa55f34ea0988b233e19e4c2a7025": ["v0.13.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
