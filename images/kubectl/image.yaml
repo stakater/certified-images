@@ -1,0 +1,97 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-02 (issue #133):
+#   (a) no Red Hat image we can use. SCO must also run on vanilla Kubernetes,
+#       so its images must pull without a Red Hat login (ADR-011). Red Hat's
+#       ose-cli needs one. registry.access.redhat.com/hi/kubectl does not, but
+#       it has no shell (SCO's jobs are bash scripts) and failed our gate on
+#       2026-12-02 (grype: 1 critical and 4 high in golang.org/x/net v0.57.0);
+#   (b) Apache-2.0;
+#   (c) maintained: v1.37.3 released 2026-11-25;
+#   (d) SCO deploys it: its two oc jobs (the install-plan approver and
+#       OpenBao's certificate rotation) are bash loops around get and patch,
+#       and move to this image (Jira SA-9806).
+kind: container
+name: kubectl
+displayName: Stakater build of kubectl
+summary: "kubectl with a shell, rebuilt from source on Red Hat UBI"
+description: >-
+  kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kubectl, kubernetes, cli, jobs]
+
+upstream:
+  repo: https://github.com/kubernetes/kubernetes
+  # renovate: datasource=github-tags depName=kubernetes/kubernetes
+  version: v1.37.3
+  commit: f81a9c5f95912fd97b7c8aa4966301aeae84a253   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream is a Go
+  # workspace (go.work) and commits a vendor/ directory. The vendored
+  # golang.org/x/net v0.57.0 failed our CVE gate (first CI run, 2026-12-02),
+  # and a patch may change manifests only, not vendored code. So vendor/ is
+  # dropped (ADR-003 §7), Hermeto fetches the modules, and the root go.mod,
+  # which replaces every staging module with its local directory, builds
+  # kubectl in module mode with the bump.
+  prefetch: '{"type": "gomod", "path": "."}'
+  dropVendor: true
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.57.0 in v1.37.3 has one critical and five high
+      vulnerabilities, fixed in v0.60.0 and v0.62.0 (trivy and grype, first CI
+      run of this image, 2026-12-02). Bumped to v0.62.0 in the root go.mod;
+      the other five golang.org/x modules move with it because x/net v0.62.0
+      requires them. Drop when an upstream release carries x/net >= v0.62.0.
+    fixes: [CVE-2026-78661, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6612, GO-2026-6617]
+    bumps:
+      - golang.org/x/net v0.57.0 -> v0.62.0
+      - golang.org/x/crypto v0.54.0 -> v0.58.0
+      - golang.org/x/sync v0.22.0 -> v0.24.0
+      - golang.org/x/sys v0.47.0 -> v0.49.0
+      - golang.org/x/term v0.45.0 -> v0.47.0
+      - golang.org/x/text v0.40.0 -> v0.43.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image (registry.k8s.io/kubectl), on purpose:
+#   - UBI minimal in place of distroless: the image is for scripts, so it has
+#     bash, grep, sed and awk (OpenBao's rotator uses grep and awk; ubi-micro
+#     has neither). USER 1001 in place of 65532.
+#   - The version, commit and tree state are compiled in as upstream's
+#     hack/lib/version.sh does. No build date, so the build stays reproducible.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version", "--client"]
+  # "Client Version: v1.37.3" (ADR-010, rule 22).
+  version:
+    command: ["version", "--client"]
+  # A kubeconfig that does not exist must be refused, with a message (rule 23).
+  badConfig:
+    command: ["--kubeconfig=/no/such/kubeconfig", "get", "pods"]
+    message: "/no/such/kubeconfig"
+
+# Smoke test: kubectl serves nothing, so smoke/deploy.sh runs it as a pod that
+# waits, under restricted pod security, with a service account that may read
+# and patch ConfigMaps in the namespace, and is Ready only once kubectl can
+# reach the API server from inside the pod. functional/test.sh then runs what
+# SCO's jobs do: a bash loop that finds objects and patches them.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-03: a rebuild of Apache-2.0 software on UBI, which customers on
+# vanilla Kubernetes must be able to pull without credentials.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO's oc jobs (issue #133, Jira SA-9806)
