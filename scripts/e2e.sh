@@ -34,7 +34,7 @@ kind create cluster --name "$CLUSTER" --wait 180s >/dev/null
 kind get kubeconfig --internal --name "$CLUSTER" >"$work/kubeconfig"
 
 # Only the environment the tests read is passed in.
-envs=(-e KUBECONFIG=/kubeconfig -e GOTOOLCHAIN=local -e "POSTGRESQL_IMAGE=$POSTGRESQL_IMAGE")
+envs=(-e KUBECONFIG=/kubeconfig -e GOTOOLCHAIN=local -e "POSTGRESQL_IMAGE=$POSTGRESQL_IMAGE" -e "UBI_MINIMAL_IMAGE=$UBI_MINIMAL_IMAGE")
 while IFS= read -r v; do
   envs+=(-e "$v")
 done < <(env | grep -E '^E2E_IMAGE_[A-Z0-9_]+=' || true)

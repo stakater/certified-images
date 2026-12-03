@@ -73,7 +73,7 @@ func TestNetBirdManagementUpgradeOnPostgreSQL(t *testing.T) {
 			if err := cnpg.Create(ctx, r, cnpg.Cluster("netbird-postgres", netbirdNS, pgImage, 1, "netbird", "netbird"), 6*time.Minute); err != nil {
 				t.Fatalf("NetBird's PostgreSQL did not become healthy: %v", err)
 			}
-			for _, o := range netbirdObjects(netbirdUpstream) {
+			for _, o := range netbirdObjects(netbirdNS, netbirdUpstream, netbirdEmbeddedConfig()) {
 				if err := r.Create(ctx, o); err != nil {
 					t.Fatalf("creating %T: %v", o, err)
 				}
@@ -136,30 +136,48 @@ func TestNetBirdManagementUpgradeOnPostgreSQL(t *testing.T) {
 	testenv.Test(t, f)
 }
 
-// netbirdObjects: the configuration, a data volume and one Deployment, under
-// restricted pod security, wired to PostgreSQL as SCO's chart does.
-func netbirdObjects(image string) []k8s.Object {
-	config, _ := json.Marshal(map[string]interface{}{
+// netbirdEmbeddedConfig: NetBird's configuration with its embedded identity
+// provider, so no identity server is needed.
+func netbirdEmbeddedConfig() map[string]interface{} {
+	return netbirdConfig(map[string]interface{}{
+		"EmbeddedIdP": map[string]interface{}{"Enabled": true, "Issuer": "http://127.0.0.1:8080/oauth2", "DashboardRedirectURIs": []string{"http://127.0.0.1/nb-auth"}},
+	})
+}
+
+// netbirdConfig: what every test's NetBird configuration shares (store in
+// PostgreSQL, signal and relay that do not exist), plus extra.
+func netbirdConfig(extra map[string]interface{}) map[string]interface{} {
+	c := map[string]interface{}{
 		"Stuns":                  []interface{}{},
 		"Relay":                  map[string]interface{}{"Addresses": []string{"rel://relay.e2e.invalid:8443"}, "CredentialsTTL": "24h", "Secret": "e2e-test-only"},
 		"Signal":                 map[string]interface{}{"Proto": "http", "URI": "signal.e2e.invalid:10000"},
 		"Datadir":                "/var/lib/netbird",
 		"DataStoreEncryptionKey": "ZTJlLXRlc3Qtb25seS1lbmNyeXB0aW9uLWtleS0zMmI=",
 		"StoreConfig":            map[string]interface{}{"Engine": "postgres"},
-		"EmbeddedIdP":            map[string]interface{}{"Enabled": true, "Issuer": "http://127.0.0.1:8080/oauth2", "DashboardRedirectURIs": []string{"http://127.0.0.1/nb-auth"}},
-	})
+	}
+	for k, v := range extra {
+		c[k] = v
+	}
+	return c
+}
+
+// netbirdObjects: the configuration, a data volume, a Service and one
+// Deployment, under restricted pod security, wired to PostgreSQL as SCO's
+// chart does (the DSN from the CloudNativePG app secret netbird-postgres-app).
+func netbirdObjects(ns, image string, cfg map[string]interface{}) []k8s.Object {
+	config, _ := json.Marshal(cfg)
 	uid := int64(1000680000)
 	return []k8s.Object{
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "management-config", Namespace: netbirdNS},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "management-config", Namespace: ns},
 			Data: map[string][]byte{"management.json": config}},
-		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "management-data", Namespace: netbirdNS},
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "management-data", Namespace: ns},
 			Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 				Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}}}},
-		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "management", Namespace: netbirdNS},
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "management", Namespace: ns},
 			Spec: corev1.ServiceSpec{Selector: map[string]string{"app": "management"},
 				Ports: []corev1.ServicePort{{Port: 8080, TargetPort: intstr.FromInt32(8080)}}}},
 		&appsv1.Deployment{
-			ObjectMeta: metav1.ObjectMeta{Name: "management", Namespace: netbirdNS},
+			ObjectMeta: metav1.ObjectMeta{Name: "management", Namespace: ns},
 			Spec: appsv1.DeploymentSpec{
 				Replicas: ptr.To(int32(1)),
 				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
