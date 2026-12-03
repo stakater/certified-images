@@ -21,8 +21,10 @@ COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 WORKDIR /src
-# No network here. Upstream is a Go workspace with its dependencies vendored
-# (vendor/, checked by the prefetch), so the build reads vendor/.
+# No network here: modules come from the Hermeto cache (hermeto.env).
+# Upstream's vendor/ is dropped (image.yaml), so the build runs in module mode
+# (GOWORK=off): the root go.mod replaces every staging module with its local
+# directory, and its requirements, with our bump, decide the versions.
 # The version keys are those of upstream's hack/lib/version.sh, set in both
 # packages it sets them in. No build date: the build stays reproducible.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -33,7 +35,7 @@ RUN . /tmp/hermeto.env && \
       flags="$flags -X $pkg.gitVersion=${UPSTREAM_VERSION} -X $pkg.gitCommit=${UPSTREAM_COMMIT}" && \
       flags="$flags -X $pkg.gitTreeState=clean -X $pkg.gitMajor=$major -X $pkg.gitMinor=$minor"; \
     done && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOFLAGS=-mod=vendor go build -trimpath \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOWORK=off GOFLAGS=-mod=readonly go build -trimpath \
       -ldflags "-s -w $flags" -o /out/kubectl ./cmd/kubectl
 
 ########## runtime stage (certified) ##########

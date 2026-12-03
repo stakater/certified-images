@@ -30,10 +30,34 @@ upstream:
 
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream is a Go
-  # workspace (go.work) and commits a vendor/ directory; Hermeto checks the
-  # vendored code against the workspace and records it in the SBOM, and the
-  # build uses that vendor/ directory (seen 2026-12-02).
+  # workspace (go.work) and commits a vendor/ directory. The vendored
+  # golang.org/x/net v0.57.0 failed our CVE gate (first CI run, 2026-12-02),
+  # and a patch may change manifests only, not vendored code. So vendor/ is
+  # dropped (ADR-003 §7), Hermeto fetches the modules, and the root go.mod,
+  # which replaces every staging module with its local directory, builds
+  # kubectl in module mode with the bump.
   prefetch: '{"type": "gomod", "path": "."}'
+  dropVendor: true
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.57.0 in v1.37.3 has one critical and five high
+      vulnerabilities, fixed in v0.60.0 and v0.62.0 (trivy and grype, first CI
+      run of this image, 2026-12-02). Bumped to v0.62.0 in the root go.mod;
+      the other five golang.org/x modules move with it because x/net v0.62.0
+      requires them. Drop when an upstream release carries x/net >= v0.62.0.
+    fixes: [CVE-2026-78661, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6612, GO-2026-6617]
+    bumps:
+      - golang.org/x/net v0.57.0 -> v0.62.0
+      - golang.org/x/crypto v0.54.0 -> v0.58.0
+      - golang.org/x/sync v0.22.0 -> v0.24.0
+      - golang.org/x/sys v0.47.0 -> v0.49.0
+      - golang.org/x/term v0.45.0 -> v0.47.0
+      - golang.org/x/text v0.40.0 -> v0.43.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
 
 # Differences from upstream's image (registry.k8s.io/kubectl), on purpose:
 #   - UBI minimal in place of distroless: the image is for scripts, so it has
