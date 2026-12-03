@@ -697,7 +697,7 @@ info() { rh env RH_PYXIS_TOKEN=tok-INFOSECRET STUB_CODE="$1" STUB_BODY="$2" scri
 info_has() { # <code> <body> <expected line>
   local out
   out=$(info "$1" "$2" 2>/dev/null) || return 1
-  printf '%s\n' "$out" | grep -qx -- "$3"
+  grep -qx -- "$3" <<<"$out"
 }
 B_BODY='{"container":{"hosted_registry":false,"registry":"ghcr.io","repository_namespace":"stakater","repository_name":"example","distribution_method":"rhcc"}}'
 A_BODY='{"container":{"hosted_registry":true,"registry":null,"repository_namespace":"stakater","repository_name":"example","distribution_method":"rhcc"}}'
@@ -956,7 +956,7 @@ plan_image() {
 plan_has() { # capture first: see hook_runs for why not to pipe into grep -q
   local out
   out=$(scripts/publish-plan.sh "$1") || return 1
-  printf '%s\n' "$out" | grep -qx -- "$2"
+  grep -qx -- "$2" <<<"$out"
 }
 d=$(plan_image placeholder TODO-PARTNER-CONNECT-COMPONENT-ID)
 expect_pass "publish-plan: a placeholder component ID is not publishable" plan_has "$d" "publishable=false"
@@ -1153,7 +1153,7 @@ expect_fail "check-labels: a base digest that is not the pinned one fails" "base
 # The pod the smoke test runs, rendered without a cluster. Each line is a
 # setting OpenShift's restricted security context imposes or that we add.
 RENDERED=$(scripts/smoke-test.sh --render registry.example/img@sha256:abc "$FIX/image-good" 2>&1) || RENDERED="RENDER FAILED: $RENDERED"
-rendered_has() { printf '%s\n' "$RENDERED" | grep -qE -- "$1"; }
+rendered_has() { grep -qE -- "$1" <<<"$RENDERED"; }
 while IFS='|' read -r name pattern; do
   [ -z "$name" ] && continue
   expect_pass "smoke-test: the pod $name" rendered_has "$pattern"
@@ -1178,7 +1178,7 @@ CASES
 # No route to the internet (ADR-010 layer 4, ours: nobody else tests it). The
 # policy lets the pod reach the cluster and nothing else.
 POLICY=$(scripts/smoke-test.sh --render-policy 192.0.2.10 2>&1) || POLICY="RENDER FAILED: $POLICY"
-policy_has() { printf '%s\n' "$POLICY" | grep -qE -- "$1"; }
+policy_has() { grep -qE -- "$1" <<<"$POLICY"; }
 while IFS='|' read -r name pattern; do
   [ -z "$name" ] && continue
   expect_pass "smoke-test: the network policy $name" policy_has "$pattern"
@@ -1215,7 +1215,7 @@ CASES
 rendered_omits_uid() {
   local out
   out=$(SMOKE_RUN_AS_USER="" scripts/smoke-test.sh --render registry.example/img@sha256:abc "$FIX/image-good") || return 1
-  ! printf '%s\n' "$out" | grep -q 'runAsUser'
+  ! grep -q 'runAsUser' <<<"$out"
 }
 expect_pass "smoke-test: on OpenShift the UID is left for the cluster to assign" rendered_omits_uid
 
@@ -1763,12 +1763,12 @@ expect_fail "approved: check fails if any one of several references fails" "not 
 report_counts() {
   local out
   out=$(APPROVED_LIST="$APL" scripts/approved.sh report "$APU") || return 1
-  printf '%s\n' "$out" | grep -q '^approved .*ghcr.io/stakater/console' &&
-    printf '%s\n' "$out" | grep -q '^change .*origin-oauth-proxy.*-> oauth2-proxy' &&
-    printf '%s\n' "$out" | grep -q '^remove .*vault-k8s.*hardened-images#124' &&
-    printf '%s\n' "$out" | grep -q '^rebuild .*stunnerd.*hardened-images#120' &&
-    printf '%s\n' "$out" | grep -q '^open .*aws-cli' &&
-    printf '%s\n' "$out" | grep -q '1 approved, 2 to change, 1 to rebuild, 1 to remove, 1 open'
+  grep -q '^approved .*ghcr.io/stakater/console' <<<"$out" &&
+    grep -q '^change .*origin-oauth-proxy.*-> oauth2-proxy' <<<"$out" &&
+    grep -q '^remove .*vault-k8s.*hardened-images#124' <<<"$out" &&
+    grep -q '^rebuild .*stunnerd.*hardened-images#120' <<<"$out" &&
+    grep -q '^open .*aws-cli' <<<"$out" &&
+    grep -q '1 approved, 2 to change, 1 to rebuild, 1 to remove, 1 open' <<<"$out"
 }
 expect_pass "approved: report gives each image in use its status, and the counts" report_counts
 
@@ -1780,7 +1780,7 @@ hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 
 hook_runs() {
   local out
   out=$(hook "{\"tool_input\":{\"file_path\":\"$ROOT/$1\"}}") || return 1
-  printf '%s\n' "$out" | grep -qx 'VERIFY-RAN'
+  grep -qx 'VERIFY-RAN' <<<"$out"
 }
 hook_skips() { ! hook_runs "$1"; }
 
