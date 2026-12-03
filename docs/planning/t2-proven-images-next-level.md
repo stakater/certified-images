@@ -52,7 +52,36 @@ revising ADR-010. Pin bats (and bats-assert, bats-support) in `tools.env` as
 a container image. Not chosen up front: Chainsaw is dormant (one commit
 since May 2026), Chainguard's harness is a self-described work in progress.
 
+**Step 0 result (2026-12-03, branch `spike/t2-harness`; for the owner to
+decide):**
+
+| | bash (today) | bats-core | Go, sigs.k8s.io/e2e-framework |
+|---|---|---|---|
+| Tried on | every image | pushgateway, cloudnative-pg (same scenarios) | SCO's CloudNativePG upgrade: upstream 1.30.1 to the factory's 1.30.2 |
+| Size | pushgateway 78 lines, cloudnative-pg 131 | 64 and 97 | 266 |
+| Case names | `ok   -` lines we print by hand | `@test "<name>"`: named, timed, one JUnit case each | `Assess("<name>")`: named, `go test -json`/JUnit |
+| On failure | the message we wrote (cloudnative-pg has 16 hand-written `FAIL` lines) | the failed assertion with expected and actual, file and line, no message to write (9 `assert_` calls replace them) | `t.Fatalf` with our message, file and line |
+| Cascades | stops at the first failure (`set -e`) | `--abort` stops at the first failed case | each `Assess` stops at its first `Fatal` |
+| Traps seen | `printf \| grep -q` race (fixed in 12 places); quoting | the same bash traps: a `$(…)` inside a retry was evaluated once, caught in review | none seen; types and the compiler caught the one slip (a helper named like a package) |
+| Fits today's pipeline | yes | yes: `scripts/bats.sh` prints the same `ok`/`FAIL` lines, so the mutation check, the signed test result and the re-test work unchanged (shown on kind) | separate: a `go test` step; its results need mapping into the attestation |
+| Tooling | none | bats files copied out of the pinned `bats/bats` image (`BATS_IMAGE`), run on the host | Go modules (`go.sum`); run in the pinned golang image in CI |
+| Result | passes | both pass on kind, and both fail under the mutation check | passes on kind in 149 s: the upgrade keeps the cluster healthy and its data, takes a new write, and the pods end up bootstrapped by the factory's image |
+
+**Recommendation:** two tiers, as proposed.
+- **Per-image functional tests in bats-core.** It keeps what works (bash,
+  kubectl, the same output lines and pipeline) and adds named cases, real
+  assertions with expected-and-actual on failure, and JUnit. New tests in bats;
+  existing ones converted when they are next touched, not in one sweep.
+- **Payload and upgrade tests in Go with sigs.k8s.io/e2e-framework.** The
+  spike's upgrade test is the first, and it already answers a question SCO has.
+- Not changed: the mutation check, the smoke test, `tests/run.sh` (the
+  factory's own script tests stay plain bash).
+- ⚠️ Not shown yet: the Go test failing when it should (its control is
+  asserted, but no run against a broken operator was made); CI for the Go
+  tier.
+
 **Step 1. Every test must fail against a do-nothing image (mutation check).**
+✅ Done 2026-12-03 (#139, #141, SA-9845).
 For each image, CI runs its functional test a second time against a stand-in
 that starts and does nothing (UBI minimal running `sleep`, same port and
 service names where the test needs them), and fails the build if the test

@@ -43,6 +43,8 @@ fi
 # real run's report.
 report=${TEST_REPORT_DIR:-$ROOT/.ctx/test-reports/$(basename "$(dirname "$(dirname "$FILE")")")-$(date +%s)}
 mkdir -p "$report"
-BATS_LIB_PATH="$cache/lib" "$cache/opt/bats/bin/bats" --formatter tap \
+# --abort: the cases of a file build on each other, so the first failure is the
+# cause and the rest would only repeat it.
+BATS_LIB_PATH="$cache/lib" "$cache/opt/bats/bin/bats" --abort --formatter tap \
   --report-formatter junit --output "$report" "$FILE" |
   sed -e 's/^ok [0-9]* /ok   - /' -e 's/^not ok [0-9]* /FAIL - /' -e 's/ # in [0-9]* ms$//'
