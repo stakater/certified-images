@@ -183,9 +183,9 @@ Rules for working with it:
 - A functional test must fail without the thing it tests. The smoke test
   checks this on every run: after the test passes, it replaces the image
   under test, in place, with one that does nothing (UBI minimal) and runs
-  the test again, which must fail (T.2, SA-9845). Crossplane packages are
-  not covered by that yet: for them, show it once by hand and record it in
-  the PR. A test may use only `kubectl` and its own namespace.
+  the test again, which must fail (T.2, SA-9845). For a Crossplane package
+  the stand-in goes into its DeploymentRuntimeConfig. A test may use only
+  `kubectl` and its own namespace.
 - Never say an image "works on OpenShift" on the strength of the smoke test.
   Until it runs on a real OpenShift cluster, say "passes the smoke test under
   restricted pod security".

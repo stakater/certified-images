@@ -1416,6 +1416,10 @@ case "$*" in
       printf '{"items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"op"},"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{}},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
     fi ;;
   *'get pods -o json'*) printf '{"items":[]}' ;;
+  *'get deployments -o json'*) printf '{"items":[]}' ;;
+  *'get deploymentruntimeconfig.pkg.crossplane.io'*)
+    if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then exit 1; fi
+    printf '{"apiVersion":"pkg.crossplane.io/v1beta1","kind":"DeploymentRuntimeConfig","metadata":{"name":"x"},"spec":{"deploymentTemplate":{"spec":{"selector":{},"template":{"spec":{"containers":[{"name":"package-runtime","image":"registry.example/img@sha256:abc"}]}}}}}}' ;;
   *'delete pod smoke'*) sleep "${STUB_DELETE_SECONDS:-0}" ;;
 esac
 exit 0
@@ -1513,6 +1517,29 @@ replaced_ok() {
 expect_pass "mutation: in an image that deploys itself, workloads running the image get the stand-in, and Recreate" replaced_ok "$d"
 expect_fail "mutation: if nothing runs the image under test, the check fails, it is not skipped" "nothing in the namespace runs the image under test" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
+# A Crossplane package (kind: xpkg): Crossplane runs the package pod from the
+# DeploymentRuntimeConfig the package smoke test made, so the stand-in goes
+# there, and Crossplane rolls the pod. SMOKE_XPKG_SCRIPT stands in for
+# scripts/xpkg-smoke.sh, which needs a real Crossplane.
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FT/xpkg-smoke-stub.sh" && chmod +x "$FT/xpkg-smoke-stub.sh"
+ft_xpkg() { # <case> <functional body>
+  local dir
+  dir=$(ft_image "$1" "$2")
+  sed -i.bak 's/^kind: container/kind: xpkg/' "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  echo "$dir"
+}
+xsmoke() { PATH="$FT/bin:$PATH" SMOKE_XPKG_SCRIPT="$FT/xpkg-smoke-stub.sh" scripts/smoke-test.sh registry.example/img@sha256:abc "$1"; }
+d=$(ft_xpkg xpkg-useless 'exit 0')
+expect_fail "mutation: a Crossplane package whose test passes whatever runs fails" \
+  "passes even when the image does nothing" xsmoke "$d"
+d=$(ft_xpkg xpkg-real "$REAL_TEST")
+xpkg_replaced() {
+  STUB_REPLACED="$FT/xpkg-replaced.json" xsmoke "$1" >/dev/null 2>&1 &&
+    jq -e '.spec.deploymentTemplate.spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .spec.deploymentTemplate.spec.strategy == {"type":"Recreate"}' "$FT/xpkg-replaced.json" >/dev/null
+}
+expect_pass "mutation: for a Crossplane package the stand-in goes into its DeploymentRuntimeConfig, with Recreate" xpkg_replaced "$d"
+expect_fail "mutation: a Crossplane package with no DeploymentRuntimeConfig to change fails, it is not skipped" "no DeploymentRuntimeConfig" \
+  env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f xsmoke); FT='$FT'; xsmoke '$d'"
 d=$(ft_deploy deploy-cleanup 'exit 0') && printf '#!/usr/bin/env bash\necho cleaned > "%s/cleanup-ran"\n' "$FT" >"$d/smoke/cleanup.sh" && chmod +x "$d/smoke/cleanup.sh" && rm -f "$FT/cleanup-ran"
 expect_pass "smoke deploy: smoke/cleanup.sh runs afterwards" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' >/dev/null 2>&1; [ -f '$FT/cleanup-ran' ]"
 
