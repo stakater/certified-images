@@ -8,7 +8,9 @@
 # becomes Ready, and it is a logical cluster of its own that answers the
 # Kubernetes API (it has a "default" namespace).
 # Control: the workspace does not exist before it is created, so a pass cannot
-# come from something left behind.
+# come from something left behind. Its name is unique per run, so a second run
+# on the same kcp (and the mutation check, PR #164) checks a workspace that
+# truly does not exist yet.
 #
 # Talks to kcp through "kubectl port-forward", with the admin kubeconfig kcp
 # writes into its data directory.
@@ -17,7 +19,8 @@
 setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
-  export WS=smoke
+  WS=smoke-$(date +%s)$RANDOM
+  export WS
   WORK=$(mktemp -d)
   export WORK
   kubectl -n "$NS" exec kcp -- cat /data/admin.kubeconfig >"$WORK/admin.kubeconfig" || {
