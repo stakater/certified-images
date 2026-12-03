@@ -159,6 +159,20 @@ Read on 2026-12-03 (GitHub API: licence, stars, last push and release; source or
 
 **Copied for T.2 (proposal, decided by its spike):** Hummingbird's model of named cases with bash bodies, using bats-core as the standard runner instead of a runner of our own; Go with sigs.k8s.io/e2e-framework for the product payload and upgrade tests, where OpenShift's own e2e uses Go. **Not copied:** Chainsaw (dormant since mid-2026), Chainguard's harness (work in progress, Terraform).
 
+## 13. Test results kept over time (added 2026-12-03, T.2 step 6)
+Read on 2026-12-03.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Kubernetes Prow, "Understanding Started.json and Finished.json" (docs.prow.k8s.io/docs/metadata-artifacts/) ✅ | Every run stores `started.json` (`timestamp`, repos) and `finished.json` (`timestamp`, `passed`, `result` SUCCESS/FAILURE/ABORTED, `revision`, a free-form `metadata` map) beside its results. The page says there is no single authoritative field list; TestGrid's `metadata/job.go` is the de facto one | One record per run with these two files and these field names; the platform goes in `metadata` |
+| TestGrid, `config.md` "Column headers" and `metadata/README.md` ✅ | Shows history as a grid of runs (columns) by test cases (rows); a key in a run's metadata can be shown as a column header (`configuration_value`, example `node_os_image`) | The grid view on the site, and platform and Kubernetes version shown per run |
+| Hummingbird's runner (§12) | Writes JSON results per run | Plain JSON, one case per test line |
+| Docker Hardened Images (§10) | A signed test attestation per release, shown in the catalogue | Already copied (`test-result.sh`); now also carries the platform |
+
+⚠️ Not verified: where Prow puts JUnit files (`artifacts/junit_*.xml` is common usage, not read in these pages). We keep cases as JSON from the test lines and leave JUnit in the run's evidence artifact.
+
+**What we add:** the published digest's daily re-tests in the same history as its publish run, and the platform of every run on the public catalogue.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

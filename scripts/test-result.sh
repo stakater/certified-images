@@ -15,6 +15,8 @@
 #   passedTests     every check that passed, by name, as the logs have them
 #   warnedTests     the waiver, with its reason and date
 #   failedTests     always empty: a failure stops the pipeline before this
+#   x-stakater-platform  where it ran (platform.json from scripts/platform-info.sh),
+#                   or {"platform": "unknown"}: the standard has no field for it
 #
 # It invents nothing: a check is listed only if its "ok   - " line is in a
 # log. It refuses to write a predicate if a log is missing, holds a failure,
@@ -66,7 +68,8 @@ add() { # <file>
   jq -cn --arg name "$(rel "$1")" --arg sum "$(sha256 "$1")" '{ name: $name, digest: { sha256: $sum } }' >>"$config"
 }
 add "$DIR/image.yaml"
-for f in "$DIR"/functional/test.sh "$DIR"/smoke/*; do add "$f"; done
+# Every file of the functional test (test.sh and, for bats, test.bats), and the smoke fixtures.
+for f in "$DIR"/functional/* "$DIR"/smoke/*; do add "$f"; done
 for f in test-image.sh check-labels.sh check-hygiene.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh; do
   add "$ROOT/scripts/$f"
 done
@@ -77,13 +80,19 @@ waiver=$(printf '%s' "$JSON" | jq -r '
   .test.functionalWaiver // empty
   | "no functional test yet, waived until \(.until): \(.reason)"')
 
-jq -n --arg url "$URL" --arg waiver "$waiver" \
+platform='{"platform":"unknown"}'
+if [ -s "$EVIDENCE/platform.json" ] && jq -e 'type == "object" and has("platform")' "$EVIDENCE/platform.json" >/dev/null 2>&1; then
+  platform=$(jq -c . "$EVIDENCE/platform.json")
+fi
+
+jq -n --arg url "$URL" --arg waiver "$waiver" --argjson platform "$platform" \
   --slurpfile configuration "$config" --rawfile passed "$passed" '
   { result: (if $waiver == "" then "PASSED" else "WARNED" end),
     configuration: $configuration,
     passedTests: ($passed | split("\n") | map(select(. != ""))),
     warnedTests: (if $waiver == "" then [] else [$waiver] end),
-    failedTests: [] }
+    failedTests: [],
+    "x-stakater-platform": $platform }
   + (if $url == "" then {} else { url: $url } end)' >"$EVIDENCE/test-result.json"
 
 echo "test-result: $(jq -r '"\(.result), \(.passedTests | length) check(s) passed, \(.warnedTests | length) warning(s)"' "$EVIDENCE/test-result.json") -> $EVIDENCE/test-result.json"

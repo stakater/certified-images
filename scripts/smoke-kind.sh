@@ -6,6 +6,9 @@
 # test, and deletes the cluster. Needs kind and kubectl on the machine; the
 # node image is pinned in tools.env.
 #
+# SMOKE_PLATFORM_OUT, if set, receives the platform it ran on, as JSON
+# (scripts/platform-info.sh), for the test record and result (T.2 step 6).
+#
 # This approximates OpenShift's restricted security context with Kubernetes'
 # restricted pod security. It is NOT a test on OpenShift.
 set -euo pipefail
@@ -35,5 +38,8 @@ trap cleanup EXIT
 kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 
 kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s >&2
+if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
+  "$ROOT/scripts/platform-info.sh" --kind "$KIND_NODE_IMAGE" >"$SMOKE_PLATFORM_OUT"
+fi
 kind load docker-image "$REF" --name "$CLUSTER" >&2
 "$ROOT/scripts/smoke-test.sh" "$REF" "$DIR"

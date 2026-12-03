@@ -186,3 +186,11 @@ a.button:hover { background: var(--accent-ink); color: var(--surface); }
 .card table td:first-child, .card table th:first-child { padding-left: 0; }
 .tools > * { min-width: 0; }
 .search input { min-width: 0; flex: 1 1 auto; }
+
+/* Test history grid (T.2 step 6) */
+table.history th[scope="row"] { font-weight: 400; text-align: left; max-width: 420px; }
+table.history .hcol { font-weight: 500; font-size: 12px; white-space: nowrap; }
+table.history .hcell { text-align: center; font-weight: 600; padding: 4px 6px; }
+table.history .hcell.pass { color: var(--good); }
+table.history .hcell.fail { color: var(--warn); background: var(--warn-bg); }
+table.history .hcell.none { color: var(--line); }

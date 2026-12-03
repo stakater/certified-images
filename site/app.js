@@ -407,6 +407,77 @@ function cveTab(image, details, data, ref) {
   ];
 }
 
+// ------------------------------------------------------------- test history
+// T.2 step 6: every recorded publish and daily re-test run (branch
+// test-history), with the platform it ran on. Copied from TestGrid: a table of
+// runs, and a grid of checks by run.
+const iso = (ts) => (typeof ts === "number" ? new Date(ts * 1000).toISOString() : "");
+
+function platformText(p) {
+  if (!p || !p.platform || p.platform === "unknown") return "unknown";
+  const k8s = p["kubernetes-version"] ? "Kubernetes " + p["kubernetes-version"] : "Kubernetes version unknown";
+  const arch = p.arch && p.arch !== "unknown" ? ", " + p.arch : "";
+  if (p.platform === "openshift") return "OpenShift " + (p["openshift-version"] || "version unknown") + " (" + k8s + arch + ")";
+  if (p.platform === "kind") return "kind " + (p["kind-version"] || "") + ", " + k8s + arch;
+  return k8s + arch;
+}
+
+function lastTested(image) {
+  const t = image.tests;
+  if (!t || t.status === "unknown") return "unknown";
+  if (t.status === "none") return "not recorded yet";
+  return day(iso(t.last.timestamp)) + (t.last.passed ? "" : " (failed)");
+}
+
+function testsTab(image, details) {
+  const t = image.tests || { status: "unknown" };
+  const runs = (details && details.history) || [];
+  if (t.status === "unknown") {
+    return [el("section", { class: "card" }, el("h2", {}, "Test history"),
+      para("The test history could not be read when this page was generated. That is not a passing result."))];
+  }
+  if (t.status === "none" || runs.length === 0) {
+    return [el("section", { class: "card" }, el("h2", {}, "Test history"),
+      para("No test run of this image has been recorded yet. Runs are recorded when a release is published and every day when the newest release is tested again."))];
+  }
+  const l = t.last;
+  const summary = el("section", { class: "card" },
+    el("h2", {}, "Test history"),
+    el("p", {}, l.passed ? ok("Passed") : el("span", { class: "bad" }, "Failed"),
+      " when last tested, " + when(iso(l.timestamp)) + " (" + (l.trigger === "retest" ? "daily re-test" : "publish") + "), on " + platformText(l.platform) + ": " +
+      l.passedCases + " of " + plural(l.totalCases, "check", "checks") + " passed."),
+    para("In the last 30 days: " + plural(t.runs30, "run", "runs") + ", " + plural(t.failures30, "failure", "failures") + ". " +
+      "Every run is kept on the repository's test-history branch."));
+
+  const rows = runs.map((r) => el("tr", {},
+    el("td", {}, when(iso(r.timestamp))),
+    el("td", { class: "mono" }, r.tag || r.ref.split("@")[1].slice(0, 19)),
+    el("td", {}, r.trigger === "retest" ? "Daily re-test" : "Publish"),
+    el("td", {}, platformText(r.platform)),
+    el("td", {}, r.passed ? ok("Passed") : el("span", { class: "bad" }, "Failed")),
+    el("td", {}, (r.cases || []).filter((c) => c.result === "passed").length + " / " + (r.cases || []).length),
+    el("td", {}, r.url ? el("a", { href: r.url }, "Run") : "–")));
+  const runsCard = el("section", { class: "card" }, el("h3", {}, "Runs"),
+    table(["When (UTC)", "Release", "Why", "Platform", "Result", "Checks", "Log"], rows));
+
+  // The grid: checks down, the last 30 runs across, newest on the left.
+  const recent = runs.slice(0, 30);
+  const names = [];
+  recent.forEach((r) => (r.cases || []).forEach((c) => { if (!names.includes(c.name)) names.push(c.name); }));
+  const cell = (r, n) => {
+    const c = (r.cases || []).find((x) => x.name === n);
+    const v = !c ? ["none", "·", "not run"] : c.result === "passed" ? ["pass", "✓", "passed"] : ["fail", "✗", "failed"];
+    return el("td", { class: "hcell " + v[0], title: when(iso(r.timestamp)) + ": " + v[2], "aria-label": v[2] }, v[1]);
+  };
+  const grid = el("section", { class: "card" }, el("h3", {}, "Checks by run"),
+    para("Each column is a run, newest first; hover a cell for its time."),
+    el("div", { class: "table-box" }, el("table", { class: "history" },
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Check"),
+        recent.map((r) => el("th", { scope: "col", class: "hcol", title: when(iso(r.timestamp)) + " · " + platformText(r.platform) }, day(iso(r.timestamp)).slice(5))))),
+      el("tbody", {}, names.map((n) => el("tr", {}, el("th", { scope: "row" }, n), recent.map((r) => cell(r, n))))))));
+  return [summary, runsCard, grid];
+}
+
 function renderImage(data, details, name, root, foot, crumb) {
   const image = data.images.find((i) => i.name === name);
   if (!image) {
@@ -424,6 +495,7 @@ function renderImage(data, details, name, root, foot, crumb) {
     ["container", "Container details", () => containerTab(image, details, data)],
     ["tags", "Tags", () => tagsTab(image)],
     ["sbom", "SBOM", () => sbomTab(image, details)],
+    ["tests", "Tests", () => testsTab(image, details)],
     ["verify", "Verify build", () => verifyTab(image, details, rel, ref)],
     ["cves", "CVEs", () => cveTab(image, details, data, ref)],
   ];
@@ -467,6 +539,7 @@ function renderImage(data, details, name, root, foot, crumb) {
         el("div", {}, el("dt", {}, "Stream"), el("dd", {}, el("span", { class: "pill" }, image.upstream.version))),
         el("div", {}, el("dt", {}, "Size"), el("dd", {}, image.container ? megabytes(image.container.size) : "–")),
         el("div", {}, el("dt", {}, "Last built"), el("dd", {}, image.container ? day(image.container.created) : "–")),
+        el("div", {}, el("dt", {}, "Last tested"), el("dd", {}, el("a", { href: "#tests" }, lastTested(image)))),
         el("div", {}, el("dt", {}, "Used by"), el("dd", {}, products(image).join(", ") || "–")),
         el("div", {}, el("dt", {}, "Licence"), el("dd", {}, licenceCell(image)))),
       cveCard),

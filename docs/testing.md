@@ -35,7 +35,8 @@ flowchart LR
 | Functional | What the image is for: its main jobs, each checked, and a **control** that would pass if the image did nothing | `images/<name>/functional/test.sh` (required, rule 21) | Hummingbird `tests-*.yml`, Docker `tests/<name>/run.sh` |
 | Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
-| Evidence | What passed, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
+| Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
+| History | Every publish and every daily re-test, kept with its platform (kind and its version, or OpenShift and its version; Kubernetes version; architecture) and each case passed or failed, on the branch `test-history`; the site shows when each image was last tested, its runs, and a grid of checks by run | `scripts/platform-info.sh`, `test-record.sh`, `history-push.sh`, `site-data.sh` | Kubernetes Prow and TestGrid |
 | Re-test | Every day, the newest published release is tested again without rebuilding; a failure opens an issue | `.github/workflows/retest.yaml` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
 
 ## How a test is written
@@ -104,11 +105,13 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   (ADR-010 §6 planned it).
 - **OpenShift.** Everything runs on kind. "Passes the smoke test under
   restricted pod security" is what we may say, not "works on OpenShift".
-- **The control is checked once, by hand.** Nothing re-checks that a test
-  still fails when the image does nothing.
-- **Reports.** Results are lines in a log; there is no JUnit or JSON report
-  per case, so CI and the catalogue site cannot show which case failed
-  without reading the log.
+- **The mutation check can pass for the wrong reason.** It re-runs a test
+  in the same namespace, with the first run's objects still there. For
+  kubectl and crossplane the re-run fails on those leftovers ("already
+  exists"), not because the image does nothing (found 2026-12-03 converting
+  them to bats).
+- **Pull-request runs are not in the history.** Only publish runs and
+  daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.
 
 ## How it improves: story T.2

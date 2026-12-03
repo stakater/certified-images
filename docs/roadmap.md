@@ -255,7 +255,11 @@ not "repackaged".*
   an upstream chart passes `helm test` with our image; etcd, dex,
   kube-state-metrics and prometheus match Hummingbird's scenarios; a nightly
   SCO install runs on approved images only; results are per case and shown on
-  the catalogue site.
+  the catalogue site, kept over time with the platform each run used.
+- **2026-12-03, owner:** convert every remaining test to bats now; keep every
+  publish and daily re-test with its platform and show the history on the site
+  (step 6, [t2-step6-test-history](planning/t2-step6-test-history.md),
+  ADR-010 rev 3); a tests-only change does not republish.
 - **Step 0 is a spike** that chooses the harness: bats-core for per-image
   tests and Go (sigs.k8s.io/e2e-framework) for payload and upgrade tests are
   proposed; Chainsaw is dormant and Chainguard's harness is a work in

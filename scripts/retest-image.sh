@@ -8,7 +8,7 @@
 # build (ADR-010 layer 7; copied from Konflux's periodic integration tests and
 # Hummingbird's IMAGE_URL= mode, docs/references.md section 10).
 #
-# Writes <output-dir>/test.log (and the pinned source to <output-dir>/src,
+# Writes <output-dir>/test.log and platform.json (and the pinned source to <output-dir>/src,
 # for tests that install upstream's chart) and prints key=value lines: published, tag,
 # ref, digest, result (passed or failed). Exits 0 whether the test passes or
 # fails; it fails only if it could not look. The caller decides what a failed
@@ -55,7 +55,7 @@ echo "published=true"
 echo "tag=$tag"
 echo "ref=$ref"
 echo "digest=$digest"
-if SMOKE_SOURCE="$OUT/src" SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
+if SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
   echo "result=passed"
 else
   echo "result=failed"
