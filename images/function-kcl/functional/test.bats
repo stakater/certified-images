@@ -16,7 +16,12 @@
 #
 # It has to create three cluster-wide objects (a composite resource
 # definition, a composition, and a ClusterRole that lets Crossplane manage
-# ConfigMaps). They are named after this test and removed at the end.
+# ConfigMaps). They are named after this test and removed at the end, and
+# the end waits until they are gone, so the next run starts without them.
+# The composite resource is named per run, and the KCL program names the
+# ConfigMap after it, so the test can run again in the same namespace
+# (scripts/smoke-test.sh does, T.2, SA-9845) and the control checks this
+# run's ConfigMap, not the last run's.
 # bats runs the cases in this order; each starts from what the last left.
 
 setup_file() {
@@ -25,13 +30,16 @@ setup_file() {
   # kcl-lang.io/lib v0.13.2, go/lib/linux-amd64/libkcl.so, as upstream ships
   # it (from the Go module proxy, 2026-12-02).
   export UPSTREAM_ENGINE=a706336b3bc79fd3756371c48c11e39c681390c63791cf63f3c987b519e53abf
+  XR=functional-$(date +%s)$RANDOM
+  export XR CM=made-by-kcl-$XR
 }
 
 teardown_file() {
   kubectl -n "$NS" delete kclsmokes.smoke.stakater.com --all --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
-  kubectl delete composition.apiextensions.crossplane.io kcl-smoke --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  kubectl delete compositeresourcedefinition.apiextensions.crossplane.io kclsmokes.smoke.stakater.com --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  kubectl delete clusterrole kcl-smoke-configmaps --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete configmap "$CM" --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete composition.apiextensions.crossplane.io kcl-smoke --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete compositeresourcedefinition.apiextensions.crossplane.io kclsmokes.smoke.stakater.com --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete clusterrole kcl-smoke-configmaps --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
 }
 
 setup() {
@@ -42,7 +50,7 @@ setup() {
 }
 
 fn_pod() { kubectl -n "$NS" get pods -l pkg.crossplane.io/function=function-kcl -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
-greeting() { kubectl -n "$NS" get configmap made-by-kcl -o jsonpath='{.data.greeting}' 2>/dev/null || true; }
+greeting() { kubectl -n "$NS" get configmap "$CM" -o jsonpath='{.data.greeting}' 2>/dev/null || true; }
 has_greeting() { [ -n "$(greeting)" ]; }
 
 apply_definitions() {
@@ -105,7 +113,7 @@ spec:
                 apiVersion: "v1"
                 kind: "ConfigMap"
                 metadata: {
-                    name: "made-by-kcl"
+                    name: "made-by-kcl-" + oxr.metadata.name
                     annotations: {
                         "krm.kcl.dev/composition-resource-name": "configmap"
                     }
@@ -118,18 +126,18 @@ YAML
 }
 
 apply_composite() {
-  kubectl -n "$NS" apply -f - >/dev/null 2>&1 <<'YAML'
+  kubectl -n "$NS" apply -f - >/dev/null 2>&1 <<YAML
 apiVersion: smoke.stakater.com/v1alpha1
 kind: KclSmoke
 metadata:
-  name: functional
+  name: $XR
 spec:
   greeting: hello
 YAML
 }
 
 @test "control: the ConfigMap does not exist yet" {
-  run kubectl -n "$NS" get configmap made-by-kcl
+  run kubectl -n "$NS" get configmap "$CM"
   assert_failure
   assert_output --partial NotFound
 }
@@ -144,7 +152,7 @@ YAML
   # The new API may take a moment to be served.
   eventually "$TIMEOUT" apply_composite || fail "could not create the test's composite resource within ${TIMEOUT}s"
   eventually $((TIMEOUT * 2)) has_greeting || {
-    kubectl -n "$NS" get kclsmokes.smoke.stakater.com functional -o json |
+    kubectl -n "$NS" get kclsmokes.smoke.stakater.com "$XR" -o json |
       jq -r '.status.conditions[]? | "  \(.type)=\(.status): \(.message // .reason)"' >&2 || true
     kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>/dev/null | tail -n 8 >&2 || true
     kubectl -n "$NS" logs "$pod" --tail=20 >&2 || true
