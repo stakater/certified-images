@@ -87,8 +87,11 @@ redhat:
   # as Red Hat-hosted: ADR-002)
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
-# Staged to ghcr.io/stakater/ubi/kubectl, private by default. To make it
-# public, add 'staging: {visibility: public}' on the owner's decision (ADR-002).
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-03: a rebuild of Apache-2.0 software on UBI, which customers on
+# vanilla Kubernetes must be able to pull without credentials.
+staging:
+  visibility: public
 
 consumers:
   - stakater-cloud-orchestrator   # SCO's oc jobs (issue #133, Jira SA-9806)
