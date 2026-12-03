@@ -43,3 +43,15 @@ client_pod() {
     } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
   kubectl -n "$ns" wait --for=condition=Ready "pod/$name" --timeout=120s >/dev/null 2>&1
 }
+
+# eventually <seconds> <command...>: run the command until it succeeds, every
+# two seconds, for at most <seconds>. Exits with the command's last status.
+eventually() {
+  local deadline=$(($(date +%s) + $1)) rc=0
+  shift
+  while :; do
+    if "$@"; then return 0; else rc=$?; fi
+    [ "$(date +%s)" -lt "$deadline" ] || return "$rc"
+    sleep 2
+  done
+}
