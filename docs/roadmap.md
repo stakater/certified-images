@@ -288,6 +288,26 @@ nobody approved is stopped where it is added and not found by a customer.*
 - **Next:** SA-9804, the pull-request check in SCO's catalog and compositions,
   calls `approved.sh check`, in report mode first.
 
+**Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
+*As an MTO or SCO engineer, or a customer, deciding whether to take
+`dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
+made and what changed in it, so that I do not have to diff SBOMs and git logs.*
+- **Today:** the image's labels and provenance name the commit of this
+  repository that built it; `git log images/<name>/` says why; the catalogue
+  site lists releases with digests and provenance but not what changed; there
+  are no GitHub Releases. The information exists but nobody can read it.
+- **Copied from:** Red Hat's errata (RHSA, RHBA, RHEA) for container images:
+  each release has a note of its kind (security, bug fix, enhancement), the
+  CVEs it fixes and the packages it updates, shown per tag in the catalog.
+- **Improved:** generated from evidence at publish, not written by hand: the
+  trigger (upstream bump, base bump, CVE patch, factory change); the CVEs
+  fixed (the previous release's scan against this one's); packages and Go
+  modules changed (SBOM against SBOM); commits touching `images/<name>/`
+  since the previous release's `vcs-ref`.
+- **Done:** every publish writes the note, attaches it to the image as a
+  signed attestation, opens a GitHub Release for the tag, and the catalogue
+  site shows it per release.
+
 **Story P.3 — MTO installs OpenCost from a mirror** 📝
 *As a customer with an air-gapped cluster, I want MTO to deploy OpenCost from my
 mirror, so that showback works without internet access.*
