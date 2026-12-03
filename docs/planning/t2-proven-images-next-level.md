@@ -1,6 +1,6 @@
 # T.2 — proven images, the next level
 
-Story: `docs/roadmap.md` T.2 (📝 Draft, asked for by the owner on 2026-12-03).
+Story: `docs/roadmap.md` T.2 (👍 approved by the owner on 2026-12-03; step 1 first, then step 0).
 Driver: the owner, 2026-12-03: the value of the factory is that its images
 are tested and proven, not repackaged and then not working; e2e and
 synthetic tests are the key; copy what OpenShift ART, Hummingbird, Chainguard

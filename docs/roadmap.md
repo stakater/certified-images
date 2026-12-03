@@ -245,7 +245,7 @@ find out in my own product.*
 - **Why this exists:** seven of 21 images were published with no test of what
   they do. What other vendors do was looked up first (`docs/references.md` §10).
 
-**Story T.2 — proven images, the next level** 📝 *(asked for by the owner 2026-12-03; planning: [t2-proven-images-next-level](planning/t2-proven-images-next-level.md); how we test today: [testing.md](testing.md))*
+**Story T.2 — proven images, the next level** 🔨 *(asked for and approved by the owner 2026-12-03, starting with SA-9845; planning: [t2-proven-images-next-level](planning/t2-proven-images-next-level.md); how we test today: [testing.md](testing.md))*
 *As anyone shipping a factory image in a product, I want each image proven
 by tests that would catch a broken image, an upgrade that loses data, and a
 product that does not work on it, so that "hardened" also means "works" and
