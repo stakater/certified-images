@@ -245,6 +245,22 @@ find out in my own product.*
 - **Why this exists:** seven of 21 images were published with no test of what
   they do. What other vendors do was looked up first (`docs/references.md` §10).
 
+**Story T.2 — proven images, the next level** 📝 *(asked for by the owner 2026-12-03; planning: [t2-proven-images-next-level](planning/t2-proven-images-next-level.md); how we test today: [testing.md](testing.md))*
+*As anyone shipping a factory image in a product, I want each image proven
+by tests that would catch a broken image, an upgrade that loses data, and a
+product that does not work on it, so that "hardened" also means "works" and
+not "repackaged".*
+- **Done:** every functional test is shown in CI to fail against an image
+  that does nothing; images with state have an upgrade test; every image with
+  an upstream chart passes `helm test` with our image; etcd, dex,
+  kube-state-metrics and prometheus match Hummingbird's scenarios; a nightly
+  SCO install runs on approved images only; results are per case and shown on
+  the catalogue site.
+- **Step 0 is a spike** that chooses the harness: bats-core for per-image
+  tests and Go (sigs.k8s.io/e2e-framework) for payload and upgrade tests are
+  proposed; Chainsaw is dormant and Chainguard's harness is a work in
+  progress (`docs/references.md` §12). The choice revises ADR-010.
+
 **Story K.1 — function-kcl with a KCL engine built here** 🔨 *(decided by the owner 2026-11-29; planning: [k1-second-source-kcl](planning/k1-second-source-kcl.md); decision: ADR-003 rev 6)*
 *As the SCO team, I want function-kcl with its KCL engine built from source by
 the factory, so that the engine SCO's compositions run on is not a binary
