@@ -180,9 +180,12 @@ Rules for working with it:
 - Scripts must run on bash 3.2 (macOS) and bash 5 (CI).
 - Every image has a functional test of its main jobs, with a control (ADR-010).
   "It starts" is never enough to publish.
-- A functional test must be shown to fail once without the thing it tests
-  (run it in a namespace where the image is not running) and the result
-  recorded in the PR. It may use only `kubectl` and its own namespace.
+- A functional test must fail without the thing it tests. The smoke test
+  checks this on every run: after the test passes, it replaces the image
+  under test, in place, with one that does nothing (UBI minimal) and runs
+  the test again, which must fail (T.2, SA-9845). Crossplane packages are
+  not covered by that yet: for them, show it once by hand and record it in
+  the PR. A test may use only `kubectl` and its own namespace.
 - Never say an image "works on OpenShift" on the strength of the smoke test.
   Until it runs on a real OpenShift cluster, say "passes the smoke test under
   restricted pod security".

@@ -203,7 +203,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # deploy script may use it, for example for upstream's own chart.
 SOURCE=${SMOKE_SOURCE:-$ROOT/.ctx/$NAME/src}
 test_env() { # runs a script of the image with what it may know
-  TEST_NAMESPACE="$NS" TEST_IMAGE="$REF" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
+  TEST_NAMESPACE="$NS" TEST_IMAGE="${MUTANT:-$REF}" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
     TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" \
     TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
     TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" \
@@ -358,6 +358,53 @@ if [ "$custom" = false ]; then
   took=$(($(date +%s) - started))
   [ "$took" -le "$limit" ] || fail "the image did not stop within ${limit}s of being asked to (it took ${took}s): it ignores SIGTERM or shuts down too slowly"
   echo "ok   - asked to stop, it stopped within ${limit}s (${took}s)"
+fi
+
+# Mutation (story T.2 step 1, Jira SA-9845): the functional test must fail when
+# the image does nothing. A test that passes either way proves nothing, and a
+# test can drift into that state unnoticed; so this is checked on every run,
+# not once by hand. The image under test is replaced, in place and with every
+# fixture left as it was, by UBI minimal (UBI_MINIMAL_IMAGE in tools.env),
+# which runs nothing the test expects, and the functional test runs again with
+# it as TEST_IMAGE. No vendor we read does this (docs/references.md §10).
+if [ -d "$DIR/functional" ] && [ "$KIND" = xpkg ]; then
+  # Crossplane manages a package's deployment and would put the image back.
+  echo "note - mutation check not run for Crossplane packages yet (T.2 step 1 follow-up, SA-9845)"
+elif [ -d "$DIR/functional" ]; then
+  MUTANT=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
+  echo "--- mutation: the functional test again, with the image replaced by one that does nothing"
+  if [ "$custom" = false ]; then
+    # The generic pod is gone after the shutdown check: run it again, same
+    # spec, with the stand-in.
+    (REF=$MUTANT render) | kubectl -n "$NS" apply -f - >/dev/null || fail "mutation: could not start the stand-in pod"
+  else
+    # Every pod and workload in the namespace that runs the image under test
+    # gets the stand-in instead; pods a controller owns follow their
+    # controller. Deployments switch to Recreate, because a rolling update
+    # would keep the old pod until the stand-in is Ready, which it never is.
+    replaced=$(kubectl -n "$NS" get pods,deployments,statefulsets,daemonsets -o json | jq --arg ref "$REF" --arg mutant "$MUTANT" '
+      def uses: [ (.spec.template.spec // .spec) | (.containers // [])[], (.initContainers // [])[] | .image ] | index($ref);
+      def swap: (.spec.template.spec // .spec) |= ((.containers, .initContainers) |= (if . == null then null else map(if .image == $ref then .image = $mutant else . end) end));
+      { apiVersion: "v1", kind: "List", items: [ .items[]
+          | select(uses)
+          | select(.kind != "Pod" or ((.metadata.ownerReferences // []) | length) == 0)
+          | swap
+          | if .kind == "Deployment" then .spec.strategy = { type: "Recreate" } else . end ] }')
+    [ "$(jq '.items | length' <<<"$replaced")" -gt 0 ] ||
+      fail "mutation: nothing in the namespace runs the image under test, so it cannot be replaced (does the deploy script use TEST_IMAGE?)"
+    kubectl -n "$NS" replace -f - <<<"$replaced" >/dev/null || fail "mutation: could not replace the image under test"
+    deadline=$(($(date +%s) + TIMEOUT))
+    while [ -n "$(kubectl -n "$NS" get pods -o json | jq -r --arg ref "$REF" \
+      '.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running") | select([.spec.containers[].image] | index($ref)) | .metadata.name')" ]; do
+      [ "$(date +%s)" -lt "$deadline" ] || fail "mutation: pods still run the image under test ${TIMEOUT}s after it was replaced"
+      sleep 2
+    done
+  fi
+  if TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest" >/dev/null 2>&1; then
+    fail "mutation: the functional test passes even when the image does nothing (replaced by $MUTANT): it does not test the image"
+  fi
+  echo "ok   - control: with the image replaced by one that does nothing, the functional test fails"
+  MUTANT=""
 fi
 
 if [ -d "$DIR/functional" ]; then

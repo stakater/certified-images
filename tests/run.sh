@@ -1410,6 +1410,12 @@ case "$*" in
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
   *'apply -f -'*) cat >/dev/null ;;
+  *'replace -f -'*) cat >"${STUB_REPLACED:-/dev/null}" ;;
+  *'get pods,deployments,statefulsets,daemonsets -o json'*)
+    if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then printf '{"items":[]}'; else
+      printf '{"items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"op"},"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{}},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
+    fi ;;
+  *'get pods -o json'*) printf '{"items":[]}' ;;
   *'delete pod smoke'*) sleep "${STUB_DELETE_SECONDS:-0}" ;;
 esac
 exit 0
@@ -1430,12 +1436,15 @@ ft_image() {
 smoke() { PATH="$FT/bin:$PATH" scripts/smoke-test.sh registry.example/img@sha256:abc "$1"; }
 
 expect_pass "functional: an image without a functional test passes the smoke test as before" smoke "$(ft_image none)"
-d=$(ft_image passes 'echo "functional test ran"; exit 0')
+# A real test depends on the image: here, on being given the image under test.
+# shellcheck disable=SC2016 # for the generated test script
+REAL_TEST='echo "functional test ran"; [ "$TEST_IMAGE" = registry.example/img@sha256:abc ]'
+d=$(ft_image passes "$REAL_TEST")
 expect_pass "functional: a passing functional test passes the smoke test" smoke "$d"
 expect_pass "functional: and the smoke test says it ran it" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'functional test passed'"
 # Shutdown (ADR-010 layer 4; Hummingbird's "shutdown" test): asked to stop, the
 # image stops in time. The stub cluster takes as long as it is told to.
-d=$(ft_image stops 'exit 0')
+d=$(ft_image stops "$REAL_TEST")
 expect_pass "shutdown: an image that stops at once passes" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'stopped within'"
 expect_fail "shutdown: an image that does not stop in time fails the smoke test" "did not stop within 1s" \
   env STUB_DELETE_SECONDS=3 SMOKE_SHUTDOWN_SECONDS=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
@@ -1447,6 +1456,25 @@ d=$(ft_image env '[ -n "$TEST_NAMESPACE" ] && [ "$TEST_POD" = smoke ] && [ "$TES
 expect_pass "functional: the test is given the namespace, pod, image and timeout" smoke "$d"
 d=$(ft_image notexec 'exit 0') && chmod -x "$d/functional/test.sh"
 expect_fail "functional: a test that is not executable fails, it is not skipped" "not executable" smoke "$d"
+
+# Mutation (story T.2 step 1, SA-9845): after the real run passes, the image
+# under test is replaced by one that does nothing and the functional test runs
+# again. It must fail; a test that passes either way tests nothing.
+UBI_MINIMAL_IMAGE=$(sed -n 's/^UBI_MINIMAL_IMAGE=//p' tools.env)
+export UBI_MINIMAL_IMAGE
+d=$(ft_image useless 'echo "checked nothing"; exit 0')
+expect_fail "mutation: a functional test that passes whatever runs fails the smoke test" \
+  "passes even when the image does nothing" smoke "$d"
+d=$(ft_image real "$REAL_TEST")
+expect_pass "mutation: a test that fails once the image is replaced passes, and says so" \
+  bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'control: with the image replaced by one that does nothing, the functional test fails'"
+# shellcheck disable=SC2016 # for the generated test script
+d=$(ft_image seen 'echo "$TEST_IMAGE" >>"'"$FT"'/images-given"; [ "$TEST_IMAGE" = registry.example/img@sha256:abc ]') && rm -f "$FT/images-given"
+mutant_given() {
+  smoke "$1" >/dev/null 2>&1
+  [ "$(sed -n 2p "$FT/images-given")" = "$UBI_MINIMAL_IMAGE" ]
+}
+expect_pass "mutation: the second run is given the stand-in (UBI minimal, tools.env) as TEST_IMAGE" mutant_given "$d"
 
 # smoke/deploy.sh: an image that cannot be tested as one bare pod (it needs an
 # init step, or its own chart) deploys itself. The smoke test then skips its
@@ -1474,6 +1502,17 @@ d=$(ft_deploy deploy-then-functional 'exit 0' 'echo "functional test ran"; exit 
 expect_fail "smoke deploy: the functional test still runs afterwards and decides" "functional test failed" smoke "$d"
 d=$(ft_deploy deploy-notexec 'exit 0') && chmod -x "$d/smoke/deploy.sh"
 expect_fail "smoke deploy: a deploy.sh that is not executable fails, it is not skipped" "not executable" smoke "$d"
+d=$(ft_deploy deploy-useless 'exit 0' 'exit 0')
+expect_fail "mutation: an image that deploys itself, with a test that passes whatever runs, fails" \
+  "passes even when the image does nothing" smoke "$d"
+d=$(ft_deploy deploy-real 'exit 0' "$REAL_TEST")
+replaced_ok() {
+  STUB_REPLACED="$FT/replaced.json" smoke "$1" >/dev/null 2>&1 &&
+    jq -e '.items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.strategy == {"type":"Recreate"}' "$FT/replaced.json" >/dev/null
+}
+expect_pass "mutation: in an image that deploys itself, workloads running the image get the stand-in, and Recreate" replaced_ok "$d"
+expect_fail "mutation: if nothing runs the image under test, the check fails, it is not skipped" "nothing in the namespace runs the image under test" \
+  env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 d=$(ft_deploy deploy-cleanup 'exit 0') && printf '#!/usr/bin/env bash\necho cleaned > "%s/cleanup-ran"\n' "$FT" >"$d/smoke/cleanup.sh" && chmod +x "$d/smoke/cleanup.sh" && rm -f "$FT/cleanup-ran"
 expect_pass "smoke deploy: smoke/cleanup.sh runs afterwards" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' >/dev/null 2>&1; [ -f '$FT/cleanup-ran' ]"
 
