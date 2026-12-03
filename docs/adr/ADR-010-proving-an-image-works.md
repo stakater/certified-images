@@ -1,6 +1,6 @@
 # ADR-010: How the factory proves an image works
 
-- **Status:** Proposed (accepted when its PR merges, per ADR-001)
+- **Status:** Accepted. Revision 2, 2026-12-03 (decision 9: the mutation check; decision 10: the test harness, two tiers; story T.2). Revision 1 is in `archive/`.
 - **Date:** 2026-11-29
 - **References:** `docs/references.md` §10. Red Hat Hummingbird's per-image tests (source read ✅), Docker Official Images' test suite (source read ✅), Chainguard's image testing (docs read ✅; its per-image tests are no longer public), OpenShift CI and Konflux integration tests (docs read ✅), Red Hat preflight (source read ✅: static checks only).
 
@@ -24,6 +24,13 @@ An image is proven by layers, cheapest first. Each layer names who it is copied 
 Not doing, and why: **running upstream's own end-to-end suite per image** as a standing gate. No reference does it, each suite needs its own harness, and most cannot take an image override. It is allowed per image where upstream's harness makes it cheap; it is not a rule.
 
 **The product's own end-to-end run stays the product's.** The factory's proof does not depend on it and does not replace it.
+
+9. **Every functional test must fail when the image does nothing** (revision 2, T.2 step 1). After the test passes, the smoke test replaces the image under test in place, fixtures untouched, by UBI minimal, and runs the test again; it must fail. For a Crossplane package the stand-in goes into its DeploymentRuntimeConfig. *No vendor we read does this; copied from mutation testing.* Built: `scripts/smoke-test.sh` (#139, #141).
+10. **Two test tiers** (revision 2, T.2 step 0, chosen by the owner on 2026-12-03 after a spike, `docs/planning/t2-proven-images-next-level.md`):
+    - **Per-image functional tests in bats-core**, from the pinned `bats/bats` image (`BATS_IMAGE`), run on the host by `scripts/bats.sh`, which prints the `ok`/`FAIL` lines the pipeline already reads and a JUnit report. New tests are written in bats with bats-assert; existing bash tests are converted when next changed. *Copied from Hummingbird's model (named cases, bash bodies) with a standard runner instead of a runner of our own.*
+    - **Payload and upgrade tests in Go with `sigs.k8s.io/e2e-framework`** (Kubernetes SIGs, on `go test`), in `tests/e2e`. Conventions, so the tier does not drift into ad-hoc code: one feature per scenario with named `Setup`, `Assess` and `Teardown` steps; waiting with the framework's `wait` and `conditions`, not hand-written loops; shared helpers (the approved list, per-component readiness) in one internal package; images taken from the approved list (ADR-011), fixtures pinned by digest or checksum; each test shown once to fail against a broken image. *Copied from OpenShift CI's payload and upgrade jobs, which are Go; e2e-framework rather than Ginkgo because it stays on plain `go test`.*
+    - Not chosen: Kyverno Chainsaw (dormant since mid-2026), Chainguard's harness (work in progress), KUTTL (asserts object state, which most of our checks are not) (`docs/references.md` §12).
+    - The factory's own script tests (`tests/run.sh`) stay plain bash.
 
 ## What "passes checks" may claim
 - With layers 1 to 3: "starts, runs under restricted pod security, and does these named jobs", listing what the test covers. Never "works".
