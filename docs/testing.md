@@ -71,6 +71,24 @@ security, with two controls).
 The factory's own scripts are tested the same way: `tests/run.sh` breaks
 every rule once and checks that it fails (`make verify`, 476 checks).
 
+## Two tiers (ADR-010 decision 10, chosen 2026-12-03)
+
+- **Per image: bats-core.** New functional tests are `functional/test.bats`,
+  run by `functional/test.sh` through `scripts/bats.sh` (bats from the pinned
+  `bats/bats` image). Named cases, assertions that show expected and actual,
+  JUnit per run, `--abort` at the first failure. Existing bash tests move to
+  bats when next changed. pushgateway and cloudnative-pg are the examples.
+- **Payload and upgrade: Go with `sigs.k8s.io/e2e-framework`**, in
+  `tests/e2e`, run by `make e2e` (`scripts/e2e.sh`: a throwaway kind cluster,
+  `go test` in the pinned Go image) and nightly in CI (`e2e.yaml`). Images come
+  from the approved list; each feature has named steps and waits with the
+  framework's `wait` and `conditions`; shared helpers are in
+  `tests/e2e/internal`. Each test is shown once to fail against a broken image
+  (`E2E_IMAGE_<NAME>` overrides an approved image for that). First test:
+  SCO's CloudNativePG upgrade, upstream 1.30.1 to the factory's 1.30.2.
+- Every functional test, whatever its tier, must fail when the image does
+  nothing (decision 9): the smoke test checks it on every run.
+
 ## What we do not do yet (honest list, 2026-12-03)
 
 - **Depth.** Most images have two to six checks around one main scenario.

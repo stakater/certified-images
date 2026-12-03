@@ -239,6 +239,8 @@ scripts/test-hermetic.sh       proves a build step cannot reach the network
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
 scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
+scripts/bats.sh                runs a functional/test.bats with bats from the pinned BATS_IMAGE (ADR-010 decision 10)
+tests/e2e/, scripts/e2e.sh     payload and upgrade tests in Go (sigs.k8s.io/e2e-framework) on a throwaway kind cluster; make e2e, and nightly in CI
 scripts/functional-lib.sh      helpers a functional test may source: restart a pod from its own definition (cleanly or by force), start a client pod that has curl
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
