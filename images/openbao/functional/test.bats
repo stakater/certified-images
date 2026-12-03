@@ -21,6 +21,8 @@ setup_file() {
 }
 
 setup() {
+  # kubectl exec says which container it picked on stderr; compare stdout only.
+  bats_require_minimum_version 1.5.0
   bats_load_library bats-support
   bats_load_library bats-assert
 }
@@ -41,13 +43,13 @@ bao() { # bao <token> <arguments...>: run the image's bao against the server in 
 @test "a secret written to OpenBao is read back with the same value" {
   run bao smoke-root kv put secret/smoke answer="$VALUE"
   assert_success
-  run bao smoke-root kv get -field=answer secret/smoke
+  run --separate-stderr bao smoke-root kv get -field=answer secret/smoke
   assert_success
   assert_output "$VALUE"
 }
 
 @test "a request with a wrong token is refused" {
-  run bao not-the-token kv get -field=answer secret/smoke
+  run --separate-stderr bao not-the-token kv get -field=answer secret/smoke
   assert_failure
   refute_output --partial "$VALUE"
 }
