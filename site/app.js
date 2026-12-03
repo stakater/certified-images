@@ -461,11 +461,19 @@ function testsTab(image, details) {
     table(["When (UTC)", "Release", "Why", "Platform", "Result", "Checks", "Log"], rows));
 
   // The grid: checks down, the last 30 runs across, newest on the left.
+  // A check is the same check across runs when its name differs only in
+  // numbers (a namespace with a timestamp, how long a stop took): match on
+  // the name with every number replaced, and show the newest run's wording.
   const recent = runs.slice(0, 30);
+  const key = (name) => name.replace(/[0-9]+/g, "N");
   const names = [];
-  recent.forEach((r) => (r.cases || []).forEach((c) => { if (!names.includes(c.name)) names.push(c.name); }));
+  const label = {};
+  recent.forEach((r) => (r.cases || []).forEach((c) => {
+    const k = key(c.name);
+    if (!names.includes(k)) { names.push(k); label[k] = c.name; }
+  }));
   const cell = (r, n) => {
-    const c = (r.cases || []).find((x) => x.name === n);
+    const c = (r.cases || []).find((x) => key(x.name) === n);
     const v = !c ? ["none", "·", "not run"] : c.result === "passed" ? ["pass", "✓", "passed"] : ["fail", "✗", "failed"];
     return el("td", { class: "hcell " + v[0], title: when(iso(r.timestamp)) + ": " + v[2], "aria-label": v[2] }, v[1]);
   };
@@ -474,7 +482,7 @@ function testsTab(image, details) {
     el("div", { class: "table-box" }, el("table", { class: "history" },
       el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Check"),
         recent.map((r) => el("th", { scope: "col", class: "hcol", title: when(iso(r.timestamp)) + " · " + platformText(r.platform) }, day(iso(r.timestamp)).slice(5))))),
-      el("tbody", {}, names.map((n) => el("tr", {}, el("th", { scope: "row" }, n), recent.map((r) => cell(r, n))))))));
+      el("tbody", {}, names.map((n) => el("tr", {}, el("th", { scope: "row" }, label[n]), recent.map((r) => cell(r, n))))))));
   return [summary, runsCard, grid];
 }
 
