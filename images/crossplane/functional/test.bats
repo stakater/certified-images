@@ -9,7 +9,10 @@
 #     CRDs, starts its controller);
 #   - a resource of that provider is reconciled and becomes Ready.
 # Control: the provider's resource type does not exist before the install, so
-# a pass cannot come from something left behind.
+# a pass cannot come from something left behind. The type is cluster-scoped
+# and its name is fixed, so the test removes the provider it installed, and
+# waits until the type is gone, before it ends: a second run (and the
+# mutation check, PR #164) starts from a cluster without it.
 #
 # The provider is provider-nop, upstream's test provider, pinned by digest. It
 # needs the network to pull. Its pod runs under the same restricted settings,
@@ -22,6 +25,21 @@ setup_file() {
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export PACKAGE=xpkg.crossplane.io/crossplane-contrib/provider-nop:v0.6.0@sha256:714fb0496f607c6b38c0bafad7e49dddd5c604c08f5883d61985f89b4b0923c2
   export CRD=nopresources.nop.crossplane.io
+  # Unique per run, for what the test makes in the namespace.
+  NOP=smoke-$(date +%s)$RANDOM
+  export NOP
+}
+
+# Crossplane must still run here: the resource's finalizer belongs to the
+# provider, and the provider's to Crossplane. Removing the provider removes
+# its CRDs (they are owned by its revision).
+teardown_file() {
+  kubectl -n "$NS" delete nopresource.nop.crossplane.io "$NOP" --ignore-not-found --timeout="${TIMEOUT}s" >/dev/null 2>&1 || true
+  kubectl delete provider.pkg.crossplane.io smoke-provider-nop --ignore-not-found --timeout="$((TIMEOUT * 2))s" >/dev/null || return 1
+  kubectl wait --for=delete "crd/$CRD" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
+    echo "the provider's CRD $CRD is still there after the provider was removed" >&2
+    return 1
+  }
 }
 
 setup() {
@@ -36,7 +54,7 @@ apply_nop() {
 apiVersion: nop.crossplane.io/v1alpha1
 kind: NopResource
 metadata:
-  name: smoke
+  name: $NOP
 spec:
   forProvider:
     conditionAfter:
@@ -101,10 +119,9 @@ YAML
     run apply_nop
     assert_success
   fi
-  run kubectl -n "$NS" wait nopresource.nop.crossplane.io/smoke --for=condition=Ready --timeout="${TIMEOUT}s"
+  run kubectl -n "$NS" wait "nopresource.nop.crossplane.io/$NOP" --for=condition=Ready --timeout="${TIMEOUT}s"
   if [ "$status" -ne 0 ]; then
-    kubectl -n "$NS" get nopresource.nop.crossplane.io/smoke -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}' >&2 || true
+    kubectl -n "$NS" get "nopresource.nop.crossplane.io/$NOP" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}' >&2 || true
   fi
   assert_success
-  kubectl -n "$NS" delete nopresource.nop.crossplane.io/smoke --wait=false >/dev/null 2>&1 || true
 }
