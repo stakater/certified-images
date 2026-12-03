@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: Image name (the directory under images/), e.g. reloader-operator
+        description: Image name (the directory under images/), e.g. opencost
         required: true
         type: string
       tag:

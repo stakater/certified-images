@@ -67,7 +67,7 @@ images:
     usedBy: stakater-reloader chart (Reloader v1)
     group: stakater
     target: reloader
-    decision: keep, pinned to the approved digest. The factory builds Reloader v2 (reloader-operator), not v1
+    decision: keep, pinned to the approved digest. Reloader v2 is built in the Reloader repository, not here
     tracking: SA-9837
   - reference: ghcr.io/stakater/saap-catalog/images/kube-health-runner:0.0.7
     usedBy: kube-health-inspector chart
