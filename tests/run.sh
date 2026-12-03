@@ -1108,6 +1108,37 @@ expect_pass "changed-images: several changed images are listed, sorted" \
 expect_pass "changed-images: an all-zero before lists every image" \
   changed 0000000000000000000000000000000000000000 "$(rev HEAD)" '["images/a","images/c"]'
 
+# A change to an image's tests only (functional/, smoke/) does not republish
+# it: the pull request ran the new test on a fresh build, and the daily
+# re-test runs it on the published release (T.2, owner's decision 2026-12-03).
+CT="$TMP/changed-tests"
+mkdir -p "$CT/scripts" "$CT/images/a/functional" "$CT/images/a/smoke"
+cp scripts/changed-images.sh "$CT/scripts/" 2>/dev/null
+(
+  cd "$CT" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  echo a >images/a/image.yaml && echo t >images/a/functional/test.sh && echo s >images/a/smoke/x.yaml
+  git add . && git commit -q -m base
+  echo t2 >images/a/functional/test.sh && echo t >images/a/functional/test.bats && echo s2 >images/a/smoke/x.yaml
+  git add . && git commit -q -m "tests only"
+  echo t3 >images/a/functional/test.bats && echo a2 >images/a/image.yaml
+  git add . && git commit -q -m "tests and the image"
+) >/dev/null 2>&1
+ctested() { # <before> <after> <expected-json>
+  local got
+  got=$(cd "$CT" && scripts/changed-images.sh "$1" "$2") || return 1
+  [ "$got" = "$3" ] || {
+    echo "expected $3, got $got"
+    return 1
+  }
+}
+expect_pass "changed-images: a change to an image's tests only (functional/, smoke/) lists nothing" \
+  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '[]'
+expect_pass "changed-images: a change to the tests and the image lists the image" \
+  ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
+
 # ----------------------------------------------------------- check-labels.sh
 # ADR-009. Pure: labels as JSON, image.yaml as JSON, no container engine.
 LBL="$TMP/labels"

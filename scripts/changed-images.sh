@@ -4,7 +4,11 @@
 #
 # Used by the publish workflow so a merge publishes only the images it touched.
 # An all-zero <before> (first push of a branch) lists every image. Images that
-# no longer exist at <after> are left out.
+# no longer exist at <after> are left out. So is an image whose only changes
+# are its tests (functional/, smoke/): the pull request built it and ran the
+# new tests, and the daily re-test runs them on the published release, so a
+# merge need not publish a new release of the same software (T.2, owner's
+# decision 2026-12-03).
 set -euo pipefail
 
 BEFORE=${1:?usage: changed-images.sh <before-sha> <after-sha>}
@@ -13,7 +17,8 @@ AFTER=${2:?usage: changed-images.sh <before-sha> <after-sha>}
 if [[ "$BEFORE" =~ ^0+$ ]]; then
   files=$(git ls-tree -r --name-only "$AFTER" -- images/)
 else
-  files=$(git diff --name-only "$BEFORE" "$AFTER" -- images/)
+  files=$(git diff --name-only "$BEFORE" "$AFTER" -- images/ |
+    { grep -Ev '^images/[^/]+/(functional|smoke)/' || true; })
 fi
 
 printf '%s\n' "$files" |
