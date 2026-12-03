@@ -1275,6 +1275,12 @@ expect_pass "latest-release: the highest release of the version" latest v1.2.3 v
 expect_pass "latest-release: other versions and signature tags are ignored" \
   latest v1.2.3 v1.2.3-2 v1.2.4-7 v1.2.3-2 sha256-abc v1.2.3-rc1 latest
 expect_pass "latest-release: nothing published prints nothing" latest v1.2.3 "" v1.2.2-1 ""
+# --any: the newest release of any version, the one an upgrade starts from (T.2 step 2)
+expect_pass "latest-release --any: the newest version wins, by version order, not text order" \
+  latest --any v1.10.0-1 v1.9.0-7 v1.10.0-1 v1.2.0-3 sha256-abc latest
+expect_pass "latest-release --any: within a version, the highest release" latest --any v2.0.0-11 v2.0.0-9 v2.0.0-11 v2.0.0-2
+expect_pass "latest-release --any: a pre-release version is a version too" latest --any v2.0.0-beta.3-2 v2.0.0-beta.3-2 sha256-x.sig
+expect_pass "latest-release --any: nothing published prints nothing" latest --any "" sha256-abc latest
 
 # scan-findings.sh: trivy's report as one line per finding
 findings() { scripts/scan-findings.sh "$1"; }
@@ -1523,6 +1529,36 @@ mutant_given() {
   [ "$(sed -n 2p "$FT/images-given")" = "$UBI_MINIMAL_IMAGE" ]
 }
 expect_pass "mutation: the second run is given the stand-in (UBI minimal, tools.env) as TEST_IMAGE" mutant_given "$d"
+
+# Upgrade (T.2 step 2): with functional/upgrade.bats and a previous release,
+# the smoke test runs the upgrade test with TEST_PREVIOUS_IMAGE and the image
+# under test, then again with the stand-in as the new image, which must fail.
+# bats itself is stubbed (SMOKE_BATS): the stub runs the file as a script.
+# shellcheck disable=SC2016 # the stub expands $1 itself
+printf '#!/usr/bin/env bash\nbash "$1"\n' >"$FT/bin/bats-stub" && chmod +x "$FT/bin/bats-stub"
+up_image() { # <name> <upgrade test body>
+  local dir
+  dir=$(ft_image "$1" "$REAL_TEST")
+  printf '%s\n' "$2" >"$dir/functional/upgrade.bats"
+  echo "$dir"
+}
+upsmoke() { PATH="$FT/bin:$PATH" SMOKE_BATS="$FT/bin/bats-stub" scripts/smoke-test.sh registry.example/img@sha256:abc "$@"; }
+# shellcheck disable=SC2016 # for the generated test
+UP_REAL='[ "$TEST_PREVIOUS_IMAGE" = registry.example/img@sha256:old ] && [ "$TEST_IMAGE" = registry.example/img@sha256:abc ] && echo "ok   - data kept"'
+d=$(up_image up-real "$UP_REAL")
+expect_pass "upgrade: given a previous release, the upgrade test runs from it to the image under test, and passes" \
+  bash -c "$(declare -f upsmoke); FT='$FT'; SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old upsmoke '$d' 2>&1 | grep -q 'ok   - upgrade: the previous release hands over to this build'"
+expect_pass "upgrade: and upgrading to the stand-in must fail, and does" \
+  bash -c "$(declare -f upsmoke); FT='$FT'; SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old upsmoke '$d' 2>&1 | grep -q 'control: upgrading to an image that does nothing fails the upgrade test'"
+d=$(up_image up-useless 'echo "checked nothing"')
+expect_fail "upgrade: an upgrade test that passes whatever the new image is fails" "passes even when the new image does nothing" \
+  env SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old bash -c "$(declare -f upsmoke); FT='$FT'; upsmoke '$d'"
+d=$(up_image up-fails 'echo "the secret is gone" >&2; exit 1')
+expect_fail "upgrade: a failing upgrade test fails the smoke test, with its reason" "the secret is gone" \
+  env SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old bash -c "$(declare -f upsmoke); FT='$FT'; upsmoke '$d'"
+d=$(up_image up-none "$UP_REAL")
+expect_pass "upgrade: with no previous release, it says the upgrade was not tested, and why" \
+  bash -c "$(declare -f upsmoke); FT='$FT'; upsmoke '$d' 2>&1 | grep -q 'upgrade test not run: no previous release'"
 
 # smoke/deploy.sh: an image that cannot be tested as one bare pod (it needs an
 # init step, or its own chart) deploys itself. The smoke test then skips its
