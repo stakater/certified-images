@@ -1,0 +1,135 @@
+# How the factory proves an image works
+
+The factory's promise is an image a product can ship, not a rebuild that
+starts and then fails in the product. This page says how that is proven
+today, what each test does, where we are weaker than we should be, and how
+story T.2 improves it. The decisions behind it are ADR-010 (how an image is
+proven) and ADR-011 (the approved list); what other vendors do is in
+`docs/references.md` §10 and §12.
+
+## Today, in one picture
+
+Every pull request that touches an image runs the whole chain below, and so
+does every merge to `main` before it publishes. A failure anywhere stops it.
+
+```mermaid
+flowchart LR
+  A[pinned source<br/>+ Hermeto prefetch] --> B[offline build]
+  B --> C[structure:<br/>labels, licences,<br/>user, preflight]
+  C --> D[checks for every image:<br/>hygiene, version,<br/>bad config, shutdown]
+  D --> E[smoke: restricted pod,<br/>arbitrary UID, read-only root,<br/>NO internet]
+  E --> F[functional:<br/>the image's main jobs,<br/>with a control]
+  F --> G[stack: images that only<br/>work together]
+  G --> H[CVE gate:<br/>trivy AND grype]
+  H --> I[publish, sign,<br/>attest the test result]
+  I --> J[daily: re-test and<br/>re-scan the published digest]
+```
+
+## The layers
+
+| Layer | What it proves | Where | Copied from |
+|---|---|---|---|
+| Structure | Labels match `image.yaml` and say what built the image; licences are in `/licenses`; the user is a number and not root; Red Hat's preflight checks pass | `scripts/test-image.sh`, `check-labels.sh`, `preflight-dry-run.sh` | Hummingbird global tests, Red Hat preflight |
+| Checks for every image | `PATH` is safe; no password hashes; no setuid files beyond the base's; nothing left behind by the build; the binary reports the pinned version (rule 22); a configuration that does not exist is refused with a message (rule 23, where the image takes one) | `scripts/check-hygiene.sh`, `test-image.sh` | Docker Official Images `globalTests`, Hummingbird, dockle |
+| Smoke | The image runs as a pod under **restricted** pod security, as an arbitrary UID in group 0 (as OpenShift runs it), with a read-only root filesystem and no capabilities, and **with no route to the internet**; it becomes Ready and answers; it stops within 15 seconds when deleted | `scripts/smoke-test.sh`, `smoke/deploy.sh` per image | Chainguard (restricted). No internet: ours, no vendor we read does it |
+| Functional | What the image is for: its main jobs, each checked, and a **control** that would pass if the image did nothing | `images/<name>/functional/test.sh` (required, rule 21) | Hummingbird `tests-*.yml`, Docker `tests/<name>/run.sh` |
+| Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
+| CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
+| Evidence | What passed, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
+| Re-test | Every day, the newest published release is tested again without rebuilding; a failure opens an issue | `.github/workflows/retest.yaml` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
+
+## How a test is written
+
+There is no test framework. A test is a bash script that uses `kubectl` and
+`jq`, on a throwaway kind cluster, in its own namespace. This is a
+deliberate copy: Red Hat's Hummingbird and Docker Official Images both
+write their per-image tests as shell. Hummingbird names each case in a YAML
+file whose body is bash; Docker has one `run.sh` per image.
+
+A functional test:
+
+1. gets `TEST_NAMESPACE`, `TEST_IMAGE`, `TEST_TIMEOUT` and the fixture pins
+   of `tools.env` (Keycloak, etcd, PostgreSQL, cert-manager, ...);
+2. checks a **control first**: the effect must not exist before the image
+   acts, or must not happen when it should not (a job without permissions
+   is refused; an unlabelled object is left alone);
+3. drives each of the image's main jobs and checks the outcome from outside
+   (an HTTP answer, a row read back, a Kubernetes object changed);
+4. prints `ok   - <what was proven>` per check, `FAIL - <why>` and a
+   non-zero exit otherwise. The `ok` lines become the signed test result.
+
+Every new test is shown to fail once, against a cluster where the image is
+not doing its job, and that run is recorded in the pull request.
+
+Examples worth reading: `images/cloudnative-pg/functional/test.sh`
+(replication, failover in seconds, the old primary rejoining),
+`images/function-kcl/functional/test.sh` (it proves the KCL engine loaded is
+the one built here, by checksum, not upstream's prebuilt one),
+`images/kubectl/functional/test.sh` (a real bash job under restricted pod
+security, with two controls).
+
+The factory's own scripts are tested the same way: `tests/run.sh` breaks
+every rule once and checks that it fails (`make verify`, 476 checks).
+
+## What we do not do yet (honest list, 2026-12-03)
+
+- **Depth.** Most images have two to six checks around one main scenario.
+  Hummingbird's etcd has 13 scenarios (a cluster of three, losing the
+  leader, mutual TLS, snapshot and restore, authentication). Only
+  Prometheus, Dex and NetBird management are shown to keep their data
+  through a restart and a kill.
+- **Upgrades.** Nothing tests that a new build takes over from the previous
+  published one with its data. OpenShift CI tests upgrades; no image vendor
+  we read does.
+- **Upstream's chart with our image.** Done for Crossplane only.
+- **The product.** No SCO or MTO install has run end to end on our images
+  (ADR-010 §6 planned it).
+- **OpenShift.** Everything runs on kind. "Passes the smoke test under
+  restricted pod security" is what we may say, not "works on OpenShift".
+- **The control is checked once, by hand.** Nothing re-checks that a test
+  still fails when the image does nothing.
+- **Reports.** Results are lines in a log; there is no JUnit or JSON report
+  per case, so CI and the catalogue site cannot show which case failed
+  without reading the log.
+- **One architecture.** amd64 only.
+
+## How it improves: story T.2
+
+T.2 (`docs/roadmap.md`, plan in `docs/planning/t2-proven-images-next-level.md`)
+takes the list above in order of value:
+
+1. **Every functional test must fail against an image that does nothing**,
+   checked in CI on every run, not once by hand.
+2. **Upgrade tests**: the previous published release, then the new build,
+   with data and API still working.
+3. **A test harness with named cases and reports**, chosen by a spike
+   (below), so each case passes or fails by name and the report feeds the
+   signed result.
+4. **Upstream charts with our image, and `helm test`**, for every image
+   whose upstream ships a chart.
+5. **Scenario parity with Hummingbird** for the images it also ships,
+   starting with etcd.
+6. **A product payload test**: a nightly SCO install on kind from approved
+   images only, then SCO's own checks.
+7. **OpenShift** once a cluster exists (P.2b level 2, PR #70).
+
+### Choosing the harness
+
+Looked at on 2026-12-03 (`docs/references.md` §12):
+
+| Option | What it is | For us |
+|---|---|---|
+| Keep plain bash | What we have | Cheapest, but no named cases, no reports, each script reinvents waits and asserts |
+| **bats-core** (MIT, 6.4k stars, released 2026-07) | Bash test framework: named cases, setup and teardown, `--formatter junit` | Our tests are bash already; adds structure and reports without a rewrite. Hummingbird's model with a standard tool |
+| Kyverno Chainsaw (Apache-2.0) | Declarative Kubernetes tests in YAML, assertions, cleanup, reports | **Dormant**: one commit since May 2026, last release 2026-05-06. Most of our checks (HTTP, SQL, exec) would be `script` steps anyway |
+| KUTTL (Apache-2.0, released 2026-11-19, active) | Declarative Kubernetes steps and asserts, Chainsaw's predecessor | Asserts Kubernetes objects well; our functional checks are mostly not object state |
+| sigs.k8s.io/e2e-framework, Ginkgo (Go) | `go test` suites for Kubernetes; OpenShift's own e2e is Ginkgo | Typed, parallel, JUnit. Worth it for the product payload and upgrade tests, too heavy for a per-image check |
+| Chainguard terraform-provider-imagetest (MPL-2.0) | Chainguard's own harness, Terraform-driven | Self-described "work in progress", 5 stars: not for us |
+| container-structure-test, goss | Structure checks of an image | We cover structure already |
+
+**Proposal, to be decided by the spike:** per-image tests in **bats-core**
+(named cases, JUnit, our helpers as a shared library), and the product
+payload and upgrade tests in **Go with sigs.k8s.io/e2e-framework**. The
+spike converts two images (pushgateway, simple; cloudnative-pg, complex)
+and writes the first payload test, then the choice is recorded by revising
+ADR-010.

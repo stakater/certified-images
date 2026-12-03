@@ -132,10 +132,32 @@ Nobody we read tests behaviour with **no network** at run time. For an air-gappe
 
 Not found at any vendor: running upstream's full end-to-end suite against each rebuilt image. ⚠️ Not verified: Iron Bank's `testing_manifest.yaml` (its sites refused connections), Fedora CI, whether Chainguard runs upstream suites, and how Rancher tests its hardened images (`rancher/image-build-etcd` has no image test).
 
+**Update, 2026-12-03:** the "Our state" column above was written on 2026-11-29. Built since (ADR-010, story T.1): password hashes and `PATH` (`check-hygiene.sh`); setuid and setgid files and stray files (`check-hygiene.sh`); `version` (rule 22, every image); `shutdown` (the smoke test, 15 seconds); `persistence` (Prometheus, Dex, NetBird management); a negative path for a bad configuration (rule 23, where the image takes one); the published image tested again daily (`retest.yaml`); results as a signed in-toto test-result attestation. Still not done: override-cmd and UTC; layer count; image-metadata beyond labels and user; the tool's own config check; several scenarios per image; chart install with `helm test` beyond Crossplane. What comes next is story T.2 (`docs/testing.md`).
+
 ## 11. An approved list of images (added 2026-12-02, ADR-011)
 - **Kubernetes image promoter** (`kubernetes/k8s.io`, source read ✅ 2026-12-02). What may be served from `registry.k8s.io` is a YAML file per project, `registry.k8s.io/images/<project>/images.yaml`: one entry per image `name`, with a `dmap` from digest to the tags it carries. An `OWNERS` file beside it names who may approve a change. The promoter copies only what the file lists. **Copied:** the file per entry with a digest map, digests as the thing approved, changes by reviewed PR.
 - **Iron Bank** (§1): images are allowed on Platform One only once they are in its registry, after review. **Copied:** one place that is the answer to "is this allowed", which every consumer reads.
 - **Not copied:** the promoter's copying of images. Our list approves addresses that already exist (Red Hat's, the factory's, Stakater's own); mirroring is SA-9626.
+
+## 12. Test harnesses, compared (added 2026-12-03, story T.2)
+Read on 2026-12-03 (GitHub API: licence, stars, last push and release; source or docs read where marked ✅).
+
+| Harness | Licence | Activity | What it is | Who uses it for this |
+|---|---|---|---|---|
+| Hummingbird's own runner | (Red Hat, GitLab) | active | Named cases in `tests-container.yml` / `tests-k8s.yml`, bodies in bash with helpers (`test_fail`, `test_engine_run`); `ci/run_tests_k8s.sh` runs them with kubectl, also on OpenShift, writes JSON results, can re-run the tests of images that use a changed one ✅ | Red Hat Hardened Images |
+| Docker Official Images `test/` | Apache-2.0 | active | `run.sh`, global tests in `config.sh`, `tests/<name>/run.sh` per image ✅ (§10) | Docker |
+| bats-core | MIT | 6.4k stars; v1.14.0, 2026-07-21; pushed 2026-12-02 | Bash test framework: named `@test` cases, setup/teardown, `--formatter junit` and `--report-formatter` ✅ (docs/usage) | many shell projects |
+| Kyverno Chainsaw | Apache-2.0 | 636 stars; v0.2.15, 2026-05-06; **one commit since 2026-05-25** (2026-09-03) | Declarative Kubernetes tests in YAML: apply, assert (JMESPath), script, cleanup, reports ✅ (testdata example) | Kyverno |
+| KUTTL | Apache-2.0 | 829 stars; v0.29.0, 2026-11-19; 34 commits since 2026-09-01 | Declarative Kubernetes test steps and asserts; has a report package ✅ (source tree) | operators |
+| sigs.k8s.io/e2e-framework | Apache-2.0 | 673 stars; v0.7.0, 2026-04-21; pushed 2026-12-01 | `go test` framework for Kubernetes end-to-end suites ✅ (README) | Kubernetes SIGs |
+| Ginkgo / Gomega | MIT | 9.1k stars; v2.35.0, 2026-12-01 | Go BDD test framework, JUnit; ⚠️ OpenShift's e2e (`openshift-tests`) is built on it (known, not re-read today) | Kubernetes, OpenShift |
+| Terratest | Apache-2.0 | 8.0k stars; core v2.0.0, 2026-09-23 | Go library for testing infrastructure, with Kubernetes and Helm modules | infrastructure teams |
+| chainguard-dev/terraform-provider-imagetest | MPL-2.0 | 5 stars; v0.11.4, 2026-11-30 | Terraform provider that runs image tests on docker, k3s-in-docker or EKS; README: "This is a work in progress" ✅ | Chainguard |
+| container-structure-test | Apache-2.0 | 2.5k stars; v1.22.1, 2025-12-16 | Checks of an image's files, metadata and commands | Google |
+| goss | Apache-2.0 | 6.0k stars; v0.4.10, 2026-07-26 | Server and container validation from YAML | Bitnami (historical, §10) |
+| helm/chart-testing | Apache-2.0 | 1.7k stars; v3.15.0, 2026-10-06 | `ct install`: install a chart and run `helm test` | chart repositories |
+
+**Copied for T.2 (proposal, decided by its spike):** Hummingbird's model of named cases with bash bodies, using bats-core as the standard runner instead of a runner of our own; Go with sigs.k8s.io/e2e-framework for the product payload and upgrade tests, where OpenShift's own e2e uses Go. **Not copied:** Chainsaw (dormant since mid-2026), Chainguard's harness (work in progress, Terraform).
 
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
