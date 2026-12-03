@@ -60,6 +60,7 @@ images:
   - reference: ghcr.io/stakater/public/template-operator-v2:v0.0.8
     usedBy: template-operator-v2 chart
     group: stakater
+    target: template-operator-v2
     decision: keep; add to the list once its digest is read. The first external caller of the factory's pipeline (ADR-006)
     tracking: SA-9837
   - reference: ghcr.io/stakater/reloader:v1.4.23

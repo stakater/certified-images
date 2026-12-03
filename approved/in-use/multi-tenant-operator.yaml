@@ -1,0 +1,66 @@
+# What MTO deploys today, and what each image moves to (ADR-011).
+#
+# Source (2026-12-03): MTO's own code decides, not the chart defaults.
+# stakater-ab/tenant-operator renders a custom resource per dependency from
+# pkg/constants/embedded/*.yaml and pkg/constants/images.go, and
+# stakater/mto-dependencies-operator installs each with its chart. Where MTO
+# sets an image, that wins; where it does not, the chart's default applies
+# (after mto-dependencies-operator #39 and #41). MTO switches off the Prometheus
+# chart's Alertmanager, Pushgateway and node-exporter, and OpenCost's UI.
+# Not in this file yet: MTO's own operator, console and gateway images.
+product: multi-tenant-operator
+images:
+  - reference: ghcr.io/stakater/ubi/opencost:v1.121.5-11@sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45
+    usedBy: OpenCost (opencost.yaml sets no image, so the chart default applies; root filesystem left writable for /var/configs)
+    group: factory
+    target: opencost
+    decision: the factory's build, by digest
+  - reference: ghcr.io/stakater/public/mto/kube-state-metrics:v2.17.0
+    usedBy: Prometheus's kube-state-metrics subchart (prometheus-cr.yaml; images.go KubeStateMetricsImage*, a mirror of upstream's)
+    group: factory
+    target: kube-state-metrics
+    decision: point images.go at the factory's build, by digest (a tenant-operator change)
+  - reference: quay.io/prometheus/prometheus:v2.55.1
+    usedBy: Prometheus server (prometheus-cr.yaml pins tag v2.55.1)
+    group: factory
+    target: prometheus
+    decision: move to the factory's Prometheus 3.x once MTO's showback queries and configuration are tested on 3.x; a major version, so deliberately, in tenant-operator
+  - reference: ghcr.io/stakater/public/mto/dex:v0.0.7
+    usedBy: Dex (dex.yaml sets the tag; the image is Dex v2.45.1 with MTO's login theme, built in stakater-ab/catalog mto-dex-theme)
+    group: open
+    decision: build MTO's theme on top of the factory's Dex (its files only), so the binary is the factory's; until then keep MTO's image
+  - reference: ghcr.io/stakater/public/mto/postgresql:18.2
+    usedBy: PostgreSQL (postgres.yaml sets no image; Bitnami chart 16.7.27 running a copy of Docker's official postgres:18.2, Debian, amd64 only)
+    group: redhat
+    target: postgresql
+    decision: Red Hat's hardened PostgreSQL (ADR-002 rev 11), on mto-dependencies-operator's own chart in place of Bitnami's; upgraded in place on the same volume, with indexes rebuilt for the new C library's collation
+    tracking: "SA-9858, mto-dependencies-operator#42"
+  - reference: quay.io/prometheus-operator/prometheus-config-reloader:v0.85.0
+    usedBy: Prometheus server's reload sidecar (on in MTO's Prometheus)
+    group: rebuild
+    decision: rebuild in the factory
+    tracking: "hardened-images#153"
+  - reference: ghcr.io/stakater/public/dex-config-operator:v0.0.7
+    usedBy: Dex Config Operator (dco.yaml sets tag v0.0.7)
+    group: stakater
+    target: dex-config-operator
+    decision: keep; reference it by digest
+    tracking: SA-9808
+  - reference: ghcr.io/stakater/public/finops-operator:v0.2.0
+    usedBy: FinOps operator (finops.yaml, images.go)
+    group: stakater
+    target: finops-operator
+    decision: keep; reference it by digest
+    tracking: SA-9808
+  - reference: ghcr.io/stakater/public/finops-gateway:v0.1.7
+    usedBy: FinOps gateway (finops.yaml, images.go)
+    group: stakater
+    target: finops-gateway
+    decision: keep; reference it by digest
+    tracking: SA-9808
+  - reference: ghcr.io/stakater/public/template-operator-v2:v0.0.8
+    usedBy: Template Operator v2 (template-operator-v2.yaml, images.go)
+    group: stakater
+    target: template-operator-v2
+    decision: keep; reference it by digest
+    tracking: SA-9808

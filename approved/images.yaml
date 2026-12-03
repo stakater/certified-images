@@ -16,6 +16,8 @@
 # Red Hat, the digest the registry gave for the tag on that day. A Red Hat
 # image must also pass our gate (ADR-002 rev 13): oauth2-proxy had no fixable
 # finding by grype; hi/kubectl had 1 critical and 4 high, so it is not here.
+# hi/postgresql had no fixable critical or high finding by grype (2026-12-03);
+# trivy cannot read its OS, so grype is the gate for it.
 # What SCO runs today, and which entry each image moves to, is in
 # approved/in-use/sco.yaml.
 images:
@@ -30,6 +32,12 @@ images:
     repository: registry.access.redhat.com/hi/oauth2-proxy
     dmap:
       "sha256:a5a661ee4bc296bd64aee0f7e9112d8ac6a8561c08129196261ae870b2cd3d59": ["7.15.6 (latest on 2026-12-02)"]
+  - name: postgresql
+    purpose: One PostgreSQL server, for a product that needs a database and not an operator (MTO). SCO runs it under CloudNativePG.
+    source: redhat
+    repository: registry.access.redhat.com/hi/postgresql
+    dmap:
+      "sha256:03367bd6288c5fb4514cd87be7803f934876f7e0e8649987fe8d24d1e6ed704b": ["18 (18.7, latest on 2026-12-03)"]
   - name: ubi-micro
     purpose: Base for small init containers and jobs that only copy or write files, in place of alpine and busybox (SA-9805).
     source: redhat
@@ -131,11 +139,29 @@ images:
       "sha256:10e70372175d4d01733b7120d8b81bc5fdbaa55f34ea0988b233e19e4c2a7025": ["v0.13.3-1"]
 
   - name: dex
-    purpose: OpenID Connect provider that federates other identity providers. MTO deploys it (mto-dependencies-operator); the payload tests log in through it.
+    purpose: OpenID Connect provider that federates other identity providers. The payload tests log in through it; MTO's own themed Dex is to be built on it.
     source: factory
     repository: ghcr.io/stakater/ubi/dex
     dmap:
       "sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675": ["v2.46.1-7"]
+  - name: kube-state-metrics
+    purpose: Exposes Prometheus metrics about Kubernetes objects. MTO runs it as a subchart of its Prometheus.
+    source: factory
+    repository: ghcr.io/stakater/ubi/kube-state-metrics
+    dmap:
+      "sha256:781a731f3da942c328eab5c00d84e3e08b3bd361e099590ece780b494f96341e": ["v2.20.0-6"]
+  - name: prometheus
+    purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
+    source: factory
+    repository: ghcr.io/stakater/ubi/prometheus
+    dmap:
+      "sha256:80d806893864dffd45dedce2b4ec32048e4539491e9fdaf64b7f53d2ab193051": ["v3.16.0-8"]
+  - name: opencost
+    purpose: OpenCost's exporter, the cost model. MTO deploys it. Needs a writable /var/configs (a writable root filesystem, or a volume there).
+    source: factory
+    repository: ghcr.io/stakater/ubi/opencost
+    dmap:
+      "sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45": ["v1.121.5-11"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
@@ -148,3 +174,27 @@ images:
     repository: ghcr.io/stakater/reloader
     dmap:
       "sha256:82c80a15fdba22f738642553159f9fb37baf9e4d1edfeb798e8c48d87767f410": ["v1.4.23"]
+  - name: dex-config-operator
+    purpose: Stakater's operator that manages Dex connectors and OAuth clients. MTO deploys it.
+    source: stakater
+    repository: ghcr.io/stakater/public/dex-config-operator
+    dmap:
+      "sha256:f8e040b8d1020326701f97c071e2af06f4f7fb6f526e3457a1bb0c8c5b0f5d6d": ["v0.0.7"]
+  - name: finops-operator
+    purpose: Stakater's FinOps operator for MTO's cost management.
+    source: stakater
+    repository: ghcr.io/stakater/public/finops-operator
+    dmap:
+      "sha256:f49f7ff0d3a843cb3197cf7cf31a5dac42489354916d64a6bca2d8b1d2125bfa": ["v0.2.0"]
+  - name: finops-gateway
+    purpose: Stakater's FinOps gateway, deployed with the FinOps operator.
+    source: stakater
+    repository: ghcr.io/stakater/public/finops-gateway
+    dmap:
+      "sha256:3b8bbefea9f9b249ec6a9b0f49919e9ced470f8e11f73f235e2b43ba8d1004e6": ["v0.1.7"]
+  - name: template-operator-v2
+    purpose: Stakater's Template Operator, which stamps out resources across namespaces. MTO and SCO deploy it.
+    source: stakater
+    repository: ghcr.io/stakater/public/template-operator-v2
+    dmap:
+      "sha256:5609a8297d6e8f5dc0538c553bc9d9a0c1dfb94809cee8f69ed05151da59ed32": ["v0.0.8"]
