@@ -7,7 +7,9 @@
 # Proves OpenBao does its job as a secrets store:
 #   - a secret that is written can be read back, with the same value;
 #   - a request with a wrong token is refused, so it is not open to anyone.
-# Control: the secret does not exist before it is written.
+# Control: the secret does not exist before it is written. Its path is unique
+# to this run, so the test can run again on the same server
+# (scripts/smoke-test.sh does, T.2, SA-9845).
 #
 # It talks to the server with the image's own bao command, inside the pod.
 # The root token is the fixed one the smoke test starts the server with; it
@@ -18,6 +20,12 @@ setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export POD=${TEST_POD:-smoke}
   export VALUE=smoke-value-$$
+  SECRET=secret/smoke-$(date +%s)$RANDOM
+  export SECRET
+}
+
+teardown_file() {
+  bao smoke-root kv metadata delete "$SECRET" >/dev/null 2>&1 || true
 }
 
 setup() {
@@ -34,22 +42,22 @@ bao() { # bao <token> <arguments...>: run the image's bao against the server in 
 }
 
 @test "control: OpenBao answers, and the secret does not exist yet" {
-  run bao smoke-root kv get -field=answer secret/smoke
+  run bao smoke-root kv get -field=answer "$SECRET"
   assert_failure
   run bao smoke-root secrets list
   assert_success
 }
 
 @test "a secret written to OpenBao is read back with the same value" {
-  run bao smoke-root kv put secret/smoke answer="$VALUE"
+  run bao smoke-root kv put "$SECRET" answer="$VALUE"
   assert_success
-  run --separate-stderr bao smoke-root kv get -field=answer secret/smoke
+  run --separate-stderr bao smoke-root kv get -field=answer "$SECRET"
   assert_success
   assert_output "$VALUE"
 }
 
 @test "a request with a wrong token is refused" {
-  run --separate-stderr bao not-the-token kv get -field=answer secret/smoke
+  run --separate-stderr bao not-the-token kv get -field=answer "$SECRET"
   assert_failure
   refute_output --partial "$VALUE"
 }

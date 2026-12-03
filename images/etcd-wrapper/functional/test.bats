@@ -8,14 +8,20 @@
 # Proves the etcd it starts does what etcd is for: a key that is written can be
 # read back with the same value.
 # Control: the key does not exist before it is written, so a pass cannot come
-# from something left behind.
+# from something left behind. The key is unique to this run, so the test can
+# run again on the same etcd (scripts/smoke-test.sh does, T.2, SA-9845).
 # bats runs the cases in this order; each starts from what the last left.
 
 setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export PROXY="/api/v1/namespaces/$NS/pods/etcd-smoke-0"
-  export KEY=smoke-key
+  KEY=smoke-key-$(date +%s)$RANDOM
+  export KEY
   export VALUE=smoke-value-$$
+}
+
+teardown_file() {
+  etcd deleterange "{\"key\":\"$(b64 "$KEY")\"}" >/dev/null 2>&1 || true
 }
 
 setup() {
@@ -25,8 +31,8 @@ setup() {
 
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 etcd() { # etcd <put|range> <json body>: etcd's HTTP API, through the API server
-  printf '%s' "$2" >"$BATS_TEST_TMPDIR/body.json"
-  kubectl create --raw "$PROXY:2379/proxy/v3/kv/$1" -f "$BATS_TEST_TMPDIR/body.json"
+  printf '%s' "$2" >"$BATS_FILE_TMPDIR/body.json"
+  kubectl create --raw "$PROXY:2379/proxy/v3/kv/$1" -f "$BATS_FILE_TMPDIR/body.json"
 }
 range() { etcd range "{\"key\":\"$(b64 "$KEY")\"}"; }
 count() {

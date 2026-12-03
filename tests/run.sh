@@ -1520,9 +1520,21 @@ expect_pass "mutation: a test that fails once the image is replaced passes, and 
 d=$(ft_image seen 'echo "$TEST_IMAGE" >>"'"$FT"'/images-given"; [ "$TEST_IMAGE" = registry.example/img@sha256:abc ]') && rm -f "$FT/images-given"
 mutant_given() {
   smoke "$1" >/dev/null 2>&1
-  [ "$(sed -n 2p "$FT/images-given")" = "$UBI_MINIMAL_IMAGE" ]
+  [ "$(sed -n 2p "$FT/images-given")" = registry.example/img@sha256:abc ] &&
+    [ "$(sed -n 3p "$FT/images-given")" = "$UBI_MINIMAL_IMAGE" ]
 }
-expect_pass "mutation: the second run is given the stand-in (UBI minimal, tools.env) as TEST_IMAGE" mutant_given "$d"
+expect_pass "mutation: the test runs again on the real image, then on the stand-in (UBI minimal, tools.env) as TEST_IMAGE" mutant_given "$d"
+# The mutation run happens in the same namespace as the real one, so a test
+# that fails on what its first run left behind ("already exists") would fail
+# it whatever the image does, and prove nothing. First the test must pass a
+# second time on the real image (Kubernetes e2e tests must be re-runnable).
+# shellcheck disable=SC2016 # for the generated test script
+d=$(ft_image once 'm="'"$FT"'/ran-once-$$PPID"; [ "$TEST_IMAGE" = registry.example/img@sha256:abc ] || exit 1; [ ! -e "'"$FT"'/ran-once" ] || { echo "already exists" >&2; exit 1; }; touch "'"$FT"'/ran-once"') && rm -f "$FT/ran-once"
+expect_fail "mutation: a test that cannot run twice on the real image fails, before the stand-in" \
+  "does not pass a second time" bash -c "rm -f '$FT/ran-once'; $(declare -f smoke); FT='$FT'; smoke '$d'"
+d=$(ft_image twice "$REAL_TEST")
+expect_pass "mutation: a test that passes twice on the real image says so" \
+  bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the functional test passes a second time'"
 
 # smoke/deploy.sh: an image that cannot be tested as one bare pod (it needs an
 # init step, or its own chart) deploys itself. The smoke test then skips its

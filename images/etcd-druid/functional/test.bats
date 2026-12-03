@@ -7,7 +7,9 @@
 # Proves the operator does its job: given an Etcd resource, it creates the
 # StatefulSet for that etcd cluster, owned by the Etcd.
 # Control: the namespace has no StatefulSet before the Etcd exists, so a pass
-# cannot come from something left behind.
+# cannot come from something left behind. So the test removes the Etcd it
+# made, and waits until its StatefulSet is gone, before it ends: a second run
+# (and the mutation check, PR #164) starts from an empty namespace.
 #
 # It does not prove that etcd itself runs. The etcd pods use other images
 # (etcd-wrapper, etcd-backup-restore), which this factory does not build yet.
@@ -19,8 +21,13 @@ setup_file() {
   export NAME=etcd-smoke
 }
 
+# The operator must still run here: the Etcd's finalizer is its own.
 teardown_file() {
-  kubectl -n "$NS" delete etcd "$NAME" --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete etcd "$NAME" --ignore-not-found --timeout="$((TIMEOUT * 2))s" >/dev/null || return 1
+  kubectl -n "$NS" wait --for=delete "statefulset/$NAME" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
+    echo "StatefulSet $NAME is still there after its Etcd was removed" >&2
+    return 1
+  }
 }
 
 setup() {

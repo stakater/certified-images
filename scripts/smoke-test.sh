@@ -344,6 +344,17 @@ if [ -d "$DIR/functional" ]; then
   else
     fail "functional test failed: the image starts but does not do its job"
   fi
+  # The mutation check below runs the test again in this namespace, with what
+  # this run left behind. So first the test must pass a second time on the
+  # real image: then a failure on the stand-in is the image's absence, not a
+  # leftover ("already exists"). Kubernetes e2e tests must be re-runnable for
+  # the same reason. Its output is kept out of the evidence: the cases were
+  # counted once.
+  if ! TEST_POD="$test_pod" test_env "$ftest" >"$EXTRAS/rerun.log" 2>&1; then
+    sed 's/^/       /' "$EXTRAS/rerun.log" >&2
+    fail "functional test does not pass a second time on the same image: it depends on a clean namespace, so the mutation check below could not tell a do-nothing image from its own leftovers"
+  fi
+  echo "ok   - the functional test passes a second time on the same image (it does not depend on a clean namespace)"
 fi
 
 # Shutdown (ADR-010 layer 4; copied from Hummingbird's "shutdown" test): asked

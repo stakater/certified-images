@@ -19,7 +19,10 @@
 #
 # It creates cluster-wide objects (an EnvironmentConfig, a definition, two
 # compositions, a ClusterRole, the helper function), named after this test and
-# removed at the end.
+# removed at the end; the end waits until they are gone. The EnvironmentConfig,
+# the compositions and the composite resources carry a suffix unique to this
+# run, so the test can run again in the same namespace (scripts/smoke-test.sh
+# does, T.2, SA-9845) and reads only what this run made.
 # bats runs the cases in this order; each starts from what the last left.
 
 setup_file() {
@@ -29,7 +32,8 @@ setup_file() {
   export ROOT="$BATS_TEST_DIRNAME/../../.."
   export HELPER=envconfig-helper-kcl
   VALUE="value-$(date +%s)"
-  export VALUE
+  RUN=$(date +%s)$RANDOM
+  export VALUE RUN
   # shellcheck source=scripts/functional-lib.sh
   . "$ROOT/scripts/functional-lib.sh"
 
@@ -55,10 +59,11 @@ setup_file() {
 
 teardown_file() {
   kubectl -n "$NS" delete envconfigsmokes.smoke.stakater.com --all --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
-  kubectl delete composition.apiextensions.crossplane.io envconfig-smoke-with envconfig-smoke-without --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  kubectl delete compositeresourcedefinition.apiextensions.crossplane.io envconfigsmokes.smoke.stakater.com --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  kubectl delete environmentconfig.apiextensions.crossplane.io envconfig-smoke --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  kubectl delete clusterrole envconfig-smoke-configmaps --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete configmap "envconfig-with-$RUN" "envconfig-without-$RUN" --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete composition.apiextensions.crossplane.io "envconfig-smoke-with-$RUN" "envconfig-smoke-without-$RUN" --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete compositeresourcedefinition.apiextensions.crossplane.io envconfigsmokes.smoke.stakater.com --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete environmentconfig.apiextensions.crossplane.io "envconfig-smoke-$RUN" --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete clusterrole envconfig-smoke-configmaps --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
   "$ROOT/scripts/functional-helper-function.sh" remove "$HELPER" || true
 }
 
@@ -113,7 +118,7 @@ rules:
 apiVersion: apiextensions.crossplane.io/v1beta1
 kind: EnvironmentConfig
 metadata:
-  name: envconfig-smoke
+  name: envconfig-smoke-$RUN
 data:
   greeting: $VALUE
 ---
@@ -138,7 +143,7 @@ spec:
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
-  name: envconfig-smoke-with
+  name: envconfig-smoke-with-$RUN
 spec:
   compositeTypeRef:
     apiVersion: smoke.stakater.com/v1alpha1
@@ -155,13 +160,13 @@ spec:
           environmentConfigs:
             - type: Reference
               ref:
-                name: envconfig-smoke
+                name: envconfig-smoke-$RUN
 $(kcl_step)
 ---
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
-  name: envconfig-smoke-without
+  name: envconfig-smoke-without-$RUN
 spec:
   compositeTypeRef:
     apiVersion: smoke.stakater.com/v1alpha1
@@ -173,24 +178,24 @@ YAML
 }
 
 apply_composites() {
-  kubectl -n "$NS" apply -f - >/dev/null 2>&1 <<'YAML'
+  kubectl -n "$NS" apply -f - >/dev/null 2>&1 <<YAML
 apiVersion: smoke.stakater.com/v1alpha1
 kind: EnvConfigSmoke
 metadata:
-  name: with
+  name: with-$RUN
 spec:
   crossplane:
     compositionRef:
-      name: envconfig-smoke-with
+      name: envconfig-smoke-with-$RUN
 ---
 apiVersion: smoke.stakater.com/v1alpha1
 kind: EnvConfigSmoke
 metadata:
-  name: without
+  name: without-$RUN
 spec:
   crossplane:
     compositionRef:
-      name: envconfig-smoke-without
+      name: envconfig-smoke-without-$RUN
 YAML
 }
 
@@ -206,14 +211,14 @@ wait_value() { # <name>: fail, saying why, unless the ConfigMap is made in time
 }
 
 @test "control: without the function, the next step finds nothing in the environment" {
-  wait_value without
-  run value without
+  wait_value "without-$RUN"
+  run value "without-$RUN"
   assert_output none
 }
 
 @test "the function selected the EnvironmentConfig and handed its data on to the next step" {
-  wait_value with
-  run value with
+  wait_value "with-$RUN"
+  run value "with-$RUN"
   assert_output "$VALUE"
   echo "# the next step saw '$output'" >&3
 }
