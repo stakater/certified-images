@@ -130,6 +130,13 @@ images:
     dmap:
       "sha256:10e70372175d4d01733b7120d8b81bc5fdbaa55f34ea0988b233e19e4c2a7025": ["v0.13.3-1"]
 
+  - name: dex
+    purpose: OpenID Connect provider that federates other identity providers. MTO deploys it (mto-dependencies-operator); the payload tests log in through it.
+    source: factory
+    repository: ghcr.io/stakater/ubi/dex
+    dmap:
+      "sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675": ["v2.46.1-7"]
+
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
   # packages are private and need read:packages (approved/in-use/sco.yaml
