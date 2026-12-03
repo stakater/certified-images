@@ -1,92 +1,64 @@
 # What MTO deploys today, and what each image moves to (ADR-011).
 #
-# Source: every chart of stakater/mto-dependencies-operator (the operator that
-# installs MTO's dependencies) rendered with its defaults, 2026-12-03, after
-# its #39 moved Dex, kube-state-metrics, Prometheus and OpenCost to the
-# factory's images. ⚠️ Chart defaults: what an MTO custom resource sets may
-# differ (for example, switching a Prometheus subchart off).
-# Images MTO's own operator and its OLM catalog use are not in this file yet.
+# Source (2026-12-03): MTO's own code decides, not the chart defaults.
+# stakater-ab/tenant-operator renders a custom resource per dependency from
+# pkg/constants/embedded/*.yaml and pkg/constants/images.go, and
+# stakater/mto-dependencies-operator installs each with its chart. Where MTO
+# sets an image, that wins; where it does not, the chart's default applies
+# (after mto-dependencies-operator #39 and #41). MTO switches off the Prometheus
+# chart's Alertmanager, Pushgateway and node-exporter, and OpenCost's UI.
+# Not in this file yet: MTO's own operator, console and gateway images.
 product: multi-tenant-operator
 images:
-  # ------------------------------------------- factory images (mto-deps #39)
-  - reference: ghcr.io/stakater/ubi/dex@sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675
-    usedBy: mto-dependencies-operator dex chart
-    group: factory
-    target: dex
-    decision: the factory's build, by digest
-  - reference: ghcr.io/stakater/ubi/kube-state-metrics:v2.20.0-6@sha256:781a731f3da942c328eab5c00d84e3e08b3bd361e099590ece780b494f96341e
-    usedBy: mto-dependencies-operator kube-state-metrics chart
-    group: factory
-    target: kube-state-metrics
-    decision: the factory's build, by digest
-  - reference: ghcr.io/stakater/ubi/prometheus@sha256:80d806893864dffd45dedce2b4ec32048e4539491e9fdaf64b7f53d2ab193051
-    usedBy: mto-dependencies-operator prometheus chart (server)
-    group: factory
-    target: prometheus
-    decision: the factory's build, by digest
   - reference: ghcr.io/stakater/ubi/opencost:v1.121.5-11@sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45
-    usedBy: mto-dependencies-operator opencost chart (exporter; root filesystem left writable for /var/configs)
+    usedBy: OpenCost (opencost.yaml sets no image, so the chart default applies; root filesystem left writable for /var/configs)
     group: factory
     target: opencost
     decision: the factory's build, by digest
-
-  # ------------------------------------------------------- Stakater's own
-  - reference: ghcr.io/stakater/public/dex-config-operator:v0.0.6
-    usedBy: mto-dependencies-operator dex-config-operator chart
-    group: stakater
-    target: dex-config-operator
-    decision: keep; reference it by digest in the chart
-    tracking: SA-9808
-  - reference: ghcr.io/stakater/public/finops-operator:v0.2.0
-    usedBy: mto-dependencies-operator finops-operator chart
-    group: stakater
-    target: finops-operator
-    decision: keep; reference it by digest in the chart
-    tracking: SA-9808
-  - reference: ghcr.io/stakater/public/finops-gateway:v0.1.7
-    usedBy: mto-dependencies-operator finops-operator chart
-    group: stakater
-    target: finops-gateway
-    decision: keep; reference it by digest in the chart
-    tracking: SA-9808
-  - reference: ghcr.io/stakater/public/template-operator-v2:v0.0.8
-    usedBy: mto-dependencies-operator template-operator-v2 chart
-    group: stakater
-    target: template-operator-v2
-    decision: keep; reference it by digest in the chart
-    tracking: SA-9808
-
-  # ------------------------------------------------------- third-party
+  - reference: ghcr.io/stakater/public/mto/kube-state-metrics:v2.17.0
+    usedBy: Prometheus's kube-state-metrics subchart (prometheus-cr.yaml; images.go KubeStateMetricsImage*, a mirror of upstream's)
+    group: factory
+    target: kube-state-metrics
+    decision: point images.go at the factory's build, by digest (a tenant-operator change)
+  - reference: quay.io/prometheus/prometheus:v2.55.1
+    usedBy: Prometheus server (prometheus-cr.yaml pins tag v2.55.1)
+    group: factory
+    target: prometheus
+    decision: move to the factory's Prometheus 3.x once MTO's showback queries and configuration are tested on 3.x; a major version, so deliberately, in tenant-operator
+  - reference: ghcr.io/stakater/public/mto/dex:v0.0.7
+    usedBy: Dex (dex.yaml sets the tag; the image is Dex v2.45.1 with MTO's login theme, built in stakater-ab/catalog mto-dex-theme)
+    group: open
+    decision: build MTO's theme on top of the factory's Dex (its files only), so the binary is the factory's; until then keep MTO's image
   - reference: ghcr.io/stakater/public/mto/postgresql:18.2
-    usedBy: mto-dependencies-operator postgresql chart (Bitnami chart 16.7.27; a Stakater-hosted copy of a third-party image)
+    usedBy: PostgreSQL (postgres.yaml sets no image; Bitnami chart 16.7.27, a Stakater-hosted copy of a third-party image)
     group: open
     decision: Red Hat's hardened PostgreSQL (hi/postgresql) was chosen for MTO (ADR-002 rev 11), but the Bitnami chart needs a Bitnami-layout image; moving means a chart change (CloudNativePG, as SCO, or another chart)
-  - reference: ghcr.io/opencost/opencost-ui:1.117.3@sha256:727b95405e8c749ddbaa3bd97b93d9c0e246faeb9be9d370dd93ae6b31cdb0c2
-    usedBy: mto-dependencies-operator opencost chart (web UI)
-    group: rebuild
-    decision: rebuild in the factory (a JavaScript build, the factory's first npm build)
-    tracking: "hardened-images#155"
   - reference: quay.io/prometheus-operator/prometheus-config-reloader:v0.85.0
-    usedBy: mto-dependencies-operator prometheus chart (reload sidecar)
+    usedBy: Prometheus server's reload sidecar (on in MTO's Prometheus)
     group: rebuild
     decision: rebuild in the factory
     tracking: "hardened-images#153"
-  - reference: quay.io/prometheus/alertmanager:v0.28.1
-    usedBy: mto-dependencies-operator prometheus chart (alertmanager subchart, on by default)
-    group: open
-    decision: switch the subchart off if MTO does not use it (⚠️ not checked); otherwise rebuild
-    tracking: "hardened-images#154"
-  - reference: quay.io/prometheus/node-exporter:v1.9.1
-    usedBy: mto-dependencies-operator prometheus chart (node-exporter subchart, on by default)
-    group: open
-    decision: switch it off. It needs the host's network and process namespaces, which restricted pod security refuses, and OpenShift runs its own node-exporter (⚠️ confirm MTO does not read it)
-  - reference: quay.io/prometheus/pushgateway:v1.11.1
-    usedBy: mto-dependencies-operator prometheus chart (pushgateway subchart, on by default)
-    group: factory
-    target: pushgateway
-    decision: the factory's build (v1.11.4), or switch the subchart off if unused
-  - reference: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.17.0
-    usedBy: mto-dependencies-operator prometheus chart (its own kube-state-metrics subchart, on by default)
-    group: factory
-    target: kube-state-metrics
-    decision: switch the subchart off; MTO already runs kube-state-metrics from its own chart. Otherwise point it at the factory's build
+  - reference: ghcr.io/stakater/public/dex-config-operator:v0.0.7
+    usedBy: Dex Config Operator (dco.yaml sets tag v0.0.7)
+    group: stakater
+    target: dex-config-operator
+    decision: keep; reference it by digest
+    tracking: SA-9808
+  - reference: ghcr.io/stakater/public/finops-operator:v0.2.0
+    usedBy: FinOps operator (finops.yaml, images.go)
+    group: stakater
+    target: finops-operator
+    decision: keep; reference it by digest
+    tracking: SA-9808
+  - reference: ghcr.io/stakater/public/finops-gateway:v0.1.7
+    usedBy: FinOps gateway (finops.yaml, images.go)
+    group: stakater
+    target: finops-gateway
+    decision: keep; reference it by digest
+    tracking: SA-9808
+  - reference: ghcr.io/stakater/public/template-operator-v2:v0.0.8
+    usedBy: Template Operator v2 (template-operator-v2.yaml, images.go)
+    group: stakater
+    target: template-operator-v2
+    decision: keep; reference it by digest
+    tracking: SA-9808
