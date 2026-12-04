@@ -2615,6 +2615,26 @@ add_twice() {
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
 
+# ------------------------------------------------------ functional-lib.sh
+# client_pod waits until a client of the same name from an earlier run is gone
+# before making its own: applying over a terminating pod changes nothing, and
+# exec into it fails (pushgateway's second run on OpenShift, 2026-12-04).
+FL="$TMP/functional-lib"
+mkdir -p "$FL/bin"
+cat >"$FL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FL_LOG"
+[ "$1 $2 $3" != "-n ns apply" ] || cat >/dev/null
+STUB
+chmod +x "$FL/bin/kubectl"
+client_waits_for_old() {
+  : >"$FL/log"
+  PATH="$FL/bin:$PATH" FL_LOG="$FL/log" UBI_MINIMAL_IMAGE=ubi bash -c '. scripts/functional-lib.sh && client_pod ns c ""' || return 1
+  [ "$(sed -n 1p "$FL/log")" = "-n ns delete pod c --ignore-not-found --wait=true --timeout=90s" ] &&
+    sed -n 2p "$FL/log" | grep -q '^-n ns apply -f -'
+}
+expect_pass "functional-lib: client_pod waits until an earlier client of the same name is gone, then makes its own" client_waits_for_old
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into
