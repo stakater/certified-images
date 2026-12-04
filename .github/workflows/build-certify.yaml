@@ -295,6 +295,30 @@ jobs:
             echo "Not certified by this step. Customer-facing manifests reference Red Hat's registry."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Story A.2: the GHCR release is complete (pushed, signed, attested), so
+      # hand "<name> <digest> <tag>" to publish.yaml's approve job, which opens
+      # the pull request that adds it to approved/images.yaml. An artifact, not
+      # an output: a matrix of calls keeps only one leg's outputs.
+      - name: Note the release for the approved list
+        id: published
+        if: ${{ steps.mode.outputs.stage == 'true' }}
+        env:
+          DIGEST: ${{ steps.stage.outputs.digest }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          name=$(basename "$IMAGE_DIR")
+          mkdir -p "$RUNNER_TEMP/published"
+          echo "$name $DIGEST $TAG" > "$RUNNER_TEMP/published/$name"
+          echo "name=published-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Keep it for the approve job
+        if: ${{ steps.mode.outputs.stage == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.published.outputs.name }}
+          path: ${{ runner.temp }}/published
+          retention-days: 7
+
       # ---------------------------------------------- stage 2: Red Hat
       # Outward-facing: submits for certification, and for a Red Hat-hosted
       # component also publishes to Red Hat's registry.

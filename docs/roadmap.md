@@ -294,6 +294,18 @@ nobody approved is stopped where it is added and not found by a customer.*
 - **Next:** SA-9804, the pull-request check in SCO's catalog and compositions,
   calls `approved.sh check`, in report mode first.
 
+**Story A.2 — the approved list follows each publish, through a pull request** 📝 *(asked for by the owner 2026-12-04; to be approved on its pull request; planning: [a2-approved-list-follows-publish](planning/a2-approved-list-follows-publish.md); decision: ADR-011, unchanged)*
+*As the factory team, I want each publish to open the pull request that adds
+its new digests to `approved/images.yaml`, so that the list keeps up with the
+images we publish without anyone copying digests by hand.*
+- **Done:** `scripts/approved-add.sh` adds a digest to a factory entry, or a
+  new factory entry, keeping the file's comments, refuses any other entry, and
+  is idempotent, each shown in `tests/run.sh`; after a publish, one pull
+  request on `auto/approved-<run id>` lists each image, tag and digest; a
+  person merges it.
+- **Human step:** "Allow GitHub Actions to create and approve pull requests"
+  (`docs/setup.md` 2a).
+
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was

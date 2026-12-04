@@ -2116,6 +2116,67 @@ report_counts() {
 }
 expect_pass "approved: report gives each image in use its status, and the counts" report_counts
 
+# Story A.2: a publish adds its digest to the list, through a pull request.
+# approved-add.sh edits the file as text, so comments and layout survive.
+NEW_DIGEST="sha256:5555555555555555555555555555555555555555555555555555555555555555"
+# add_copy <case>: a fresh copy of the good list to add to
+add_copy() {
+  cp "$APL" "$APD/add-$1.yaml"
+  echo "$APD/add-$1.yaml"
+}
+# A new digest of an existing entry is one added line under its dmap; the
+# older digests stay approved.
+add_existing() {
+  local f out
+  f=$(add_copy existing)
+  APPROVED_LIST="$f" scripts/approved-add.sh pushgateway "$NEW_DIGEST" v1.11.4-3 >/dev/null || return 1
+  out=$(diff "$APL" "$f")
+  if [ "$(grep -c '^>' <<<"$out")" != 1 ] || grep -q '^<' <<<"$out"; then
+    echo "$out"
+    return 1
+  fi
+  scripts/yaml-to-json.sh "$f" | jq -e --arg d "$NEW_DIGEST" '
+    .images[] | select(.name == "pushgateway") | .dmap
+    | .[$d] == ["v1.11.4-3"] and has("sha256:2222222222222222222222222222222222222222222222222222222222222222")
+      and has("sha256:3333333333333333333333333333333333333333333333333333333333333333")' >/dev/null
+}
+expect_pass "approved-add: a new digest is added to an existing factory entry, and the old ones stay" add_existing
+# A factory image with no entry gets one, its purpose from image.yaml.
+add_new() {
+  local f summary
+  f=$(add_copy new)
+  APPROVED_LIST="$f" scripts/approved-add.sh opencost "$NEW_DIGEST" v1.121.5-12 >/dev/null || return 1
+  summary=$(scripts/yaml-to-json.sh images/opencost/image.yaml | jq -r .summary)
+  scripts/yaml-to-json.sh "$f" | jq -e --arg d "$NEW_DIGEST" --arg p "$summary" '
+    [.images[] | select(.name == "opencost")] == [{
+      name: "opencost", purpose: $p, source: "factory",
+      repository: "ghcr.io/stakater/ubi/opencost", dmap: { ($d): ["v1.121.5-12"] } }]' >/dev/null &&
+    scripts/approved.sh lint "$f" >/dev/null
+}
+expect_pass "approved-add: a factory image with no entry gets one, and the list passes lint" add_new
+expect_fail "approved-add: a redhat entry is never touched" "only factory" \
+  env APPROVED_LIST="$(add_copy redhat)" scripts/approved-add.sh oauth2-proxy "$NEW_DIGEST" v4.23
+expect_fail "approved-add: a stakater entry is never touched" "only factory" \
+  env APPROVED_LIST="$(add_copy stakater)" scripts/approved-add.sh console "$NEW_DIGEST" v1.0.1
+expect_fail "approved-add: a malformed digest is refused" "sha256" \
+  env APPROVED_LIST="$(add_copy bad-digest)" scripts/approved-add.sh pushgateway sha256:5555 v1.11.4-3
+expect_fail "approved-add: tag latest is refused" "latest" \
+  env APPROVED_LIST="$(add_copy latest)" scripts/approved-add.sh pushgateway "$NEW_DIGEST" latest
+expect_fail "approved-add: a name with no images/<name> is refused" "images/nosuch" \
+  env APPROVED_LIST="$(add_copy nosuch)" scripts/approved-add.sh nosuch "$NEW_DIGEST" v1
+# Twice is the same as once, for an existing entry and for a new one.
+add_twice() {
+  local f once
+  f=$(add_copy twice)
+  APPROVED_LIST="$f" scripts/approved-add.sh pushgateway "$NEW_DIGEST" v1.11.4-3 >/dev/null &&
+    APPROVED_LIST="$f" scripts/approved-add.sh opencost "$NEW_DIGEST" v1.121.5-12 >/dev/null || return 1
+  once=$(cat "$f")
+  APPROVED_LIST="$f" scripts/approved-add.sh pushgateway "$NEW_DIGEST" v1.11.4-3 >/dev/null &&
+    APPROVED_LIST="$f" scripts/approved-add.sh opencost "$NEW_DIGEST" v1.121.5-12 >/dev/null &&
+    [ "$(cat "$f")" = "$once" ]
+}
+expect_pass "approved-add: a second run changes nothing" add_twice
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into

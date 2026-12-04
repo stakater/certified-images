@@ -106,12 +106,20 @@ upstream release** is detected: those lookups need a GitHub token, which the
 local run did not have, so they were skipped. The app has one. If the dashboard
 misses something the local run found, open an issue with what is missing.
 
-## 2a. Let the re-scan open pull requests
+## 2a. Let the re-scan and the publish open pull requests
 
 Settings → Actions → General → Workflow permissions → tick **"Allow GitHub
-Actions to create and approve pull requests"**. Without it the daily re-scan
-still opens its issue and pushes the fix branch `auto/fix-<image>`, but cannot
-open the pull request, and says so in the run.
+Actions to create and approve pull requests"**. A person does this; no
+workflow changes it. Without it:
+
+- the daily re-scan still opens its issue and pushes the fix branch
+  `auto/fix-<image>`, but cannot open the pull request, and says so in the run;
+- the publish run still pushes `auto/approved-<run id>` with the new digests
+  for `approved/images.yaml` (story A.2), but cannot open its pull request,
+  and says so in the run.
+
+Neither workflow merges. A pull request opened by a workflow does not start
+`verify`; run it on the branch by hand, or close and reopen the pull request.
 
 ## 3. Protect `main`
 

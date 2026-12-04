@@ -322,6 +322,7 @@ stacks/<name>/                  # images that only work together: the list, and 
 site/                           # the public catalogue site's pages; scripts/site-data.sh generates its data
 approved/images.yaml            # the approved list: which image digests Stakater products may use (ADR-011)
 approved/in-use/<product>.yaml  # what a product runs today, and the approved entry each image moves to
+scripts/approved-add.sh         # adds a published factory digest to the list; publish.yaml's approve job opens the PR (story A.2)
 scripts/                        # one script per pipeline step; the same scripts run locally and in CI
 scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
@@ -373,6 +374,8 @@ On a merge to `main` that touches an image (`publish.yaml`), the same job contin
 13. **Sign and attest** that reference, then **submit**.
 
 If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the run says what is missing and stops after stage 1.
+
+**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh` and opens one pull request, on `auto/approved-<run id>`. A person reviews and merges it (ADR-011, story A.2).
 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
