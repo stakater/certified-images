@@ -277,6 +277,7 @@ scripts/test-result.sh         what was tested, from the tests' own logs, as an 
 scripts/retest-image.sh        tests the newest published release again, without rebuilding; report-test.sh keeps one issue per image that fails
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
+tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)

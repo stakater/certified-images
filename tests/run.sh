@@ -316,6 +316,31 @@ expect_fail "check-package: a dependency on an upstream package fails" "xpkg.upb
 expect_fail "check-package: a missing file fails" "" scripts/check-package.sh "$PKG/does-not-exist.yaml" provider
 expect_fail "check-package: an unknown type fails" "provider or function" scripts/check-package.sh "$PKG/provider.yaml" configuration
 
+# ---------------------------------------------------------- check-tool.sh
+# A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
+# and every patch says where upstream has it and which issue drops it.
+expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
+
+# mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
+mutate_tool() {
+  local dir="$TMP/tool-$1/hermeto"
+  mkdir -p "$TMP/tool-$1" && cp -R tools/hermeto "$dir"
+  sed -i.bak -e "$3" "$dir/$2" && rm -f "$dir/$2.bak"
+  echo "$dir"
+}
+while IFS='|' read -r name file expr pattern; do
+  [ -z "$name" ] && continue
+  expect_fail "check-tool: $name" "$pattern" scripts/check-tool.sh "$(mutate_tool "$name" "$file" "$expr")"
+done <<'CASES'
+base not pinned by digest|Containerfile|s#^FROM \([^@]*\)@sha256:.*#FROM \1#|FROM .* not pinned by digest
+patch not offered upstream|patches/0001-cargo-inherited-workspace-version.patch|/^Forwarded:/d|Forwarded
+patch marked not forwarded|patches/0001-cargo-inherited-workspace-version.patch|s#^Forwarded: .*#Forwarded: no#|Forwarded
+patch without a tracking issue|patches/0001-cargo-inherited-workspace-version.patch|/^Bug-Stakater:/d|Bug-Stakater
+CASES
+dir=$(mutate_tool no-patches Containerfile 's/^/&/')
+rm -rf "$dir/patches"
+expect_fail "check-tool: a tool directory without patches" "no patches" scripts/check-tool.sh "$dir"
+
 # ----------------------------------------------------------- new-image.sh
 # Runs in a copy of the repo with a stub git, so it never touches the network.
 SANDBOX="$TMP/sandbox"

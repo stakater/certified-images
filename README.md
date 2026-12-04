@@ -48,6 +48,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
 | **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Publication waits on Red Hat's export approval, so a pull from Red Hat's address is **not yet seen** |
 | **Daily re-scan** of published images, one issue per image, automatic fix pull request | Built. The re-scan was run by hand against the three published images (no findings). The scheduled run, the issue and the automatic pull request have **not run yet** |
+| **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Built and self-tested on pull requests. Not yet published, and `tools.env` still pins upstream's Hermeto: a second pull request switches it to the published digest |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
@@ -331,6 +332,7 @@ scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
 Makefile                        # make verify (checks on the repo), make image (build + check one image)
 tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
+tools/hermeto/                  # a patched Hermeto, while its fix waits upstream (ADR-003 decision 12, issue #221): Containerfile, patches, self-test
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)
 .github/workflows/images.yaml         # calls it on pull requests for the images the change can affect (pr-images.sh; read-only)
@@ -339,6 +341,7 @@ tests/                          # tests for the scripts and the checks
 .github/workflows/rescan.yaml         # daily: scan published images, keep an issue per image, open a fix pull request
 .github/workflows/pyxis-probe.yaml    # manual: what Red Hat's API returns for a component, names only
 .github/workflows/rh-submit.yaml      # manual, OUTWARD-FACING: submit a tag already on GHCR to Red Hat (setup B)
+.github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
 ```

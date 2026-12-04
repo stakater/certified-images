@@ -21,6 +21,7 @@ an issue or a chat.
 |---|---|---|---|---|
 | 1 | Merge the open pipeline PRs | Factory owner | GitHub | repo |
 | 1a | Run the first staging publish, check the GHCR package | Factory owner, org admin | GitHub | repo, then each new image |
+| 1b | After the first `tools` run: decide the visibility of `tools/hermeto`, then switch `tools.env` | Factory owner, org admin | GitHub | once |
 | 2 | Enable Renovate | Repo admin | GitHub | repo |
 | 3 | Protect `main`, add `CODEOWNERS` | Repo admin | GitHub | repo |
 | 4 | Create the component, get its ID | Partner Connect user | Red Hat Partner Connect | image |
@@ -79,6 +80,27 @@ No secrets are needed: the workflow uses its own token.
 To pull a private staged image into a cluster, the cluster needs a pull secret
 for `ghcr.io` with `read:packages`. A public one needs none. Staged images are for testing; nothing shipped
 to a customer references them.
+
+## 1b. The patched Hermeto (ADR-003 decision 12)
+
+A merge that touches `tools/` runs `.github/workflows/tools.yaml`, which
+pushes `ghcr.io/stakater/tools/hermeto:<version>-<n>`, signs it and prints
+the `tools.env` line in the run's summary. Every build pulls Hermeto,
+including pull-request builds and a local `make image`, which have no GHCR
+login. So before `tools.env` can point at it:
+
+1. **Decide its visibility** (owner). Hermeto is open source (GPL-3.0), and
+   our patch is public in this repository, so public is the simple choice:
+   Packages → `tools/hermeto` → Package settings → Change visibility →
+   **Public**, then set `VISIBILITY: public` in `tools.yaml` in the same PR as
+   the `tools.env` switch. To keep it private instead, every job that
+   builds (`build-certify.yaml`'s build job, and `images.yaml`'s stack job)
+   needs `packages: read` and a GHCR login before the build, the package
+   must grant this repository read access (Package settings → Manage
+   Actions access), and every local build needs `docker login ghcr.io`.
+2. **Switch the pin** in a pull request: `HERMETO_IMAGE=` the printed line,
+   with `# renovate: datasource=docker depName=ghcr.io/stakater/tools/hermeto`
+   above it.
 
 ## 2. Enable Renovate
 
