@@ -215,12 +215,12 @@ images:
   - reference: docker.io/l7mp/stunner-gateway-operator:1.2.1
     usedBy: stunner chart (TURN for NetBird peers behind NAT)
     group: rebuild
-    decision: rebuild in the factory
+    decision: rebuild in the factory; images/stunner-gateway-operator builds 2.0.2, upstream's latest. Moving from 1.2.1 is a major upgrade SCO must make
     tracking: "hardened-images#120, SA-9827"
   - reference: docker.io/l7mp/stunnerd:1.2.1
     usedBy: stunner chart
     group: rebuild
-    decision: rebuild in the factory
+    decision: rebuild in the factory; images/stunnerd builds 2.0.2, upstream's latest. Moving from 1.2.1 is a major upgrade SCO must make
     tracking: "hardened-images#120, SA-9827"
   - reference: quay.io/jetstack/cert-manager-controller:v1.21.3
     usedBy: cert-manager chart
