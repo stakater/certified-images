@@ -146,9 +146,8 @@ promoted to Red Hat.*
   daily re-test also runs there. Same day, corrected: the cluster is
   **shared** with other workloads and their secrets, not dedicated, so
   ADR-007 rev 5 narrows the role (no CRD writes; ClusterRoles changed or
-  deleted only by name), and the fifteen images that need escalate/bind,
-  webhooks or CRDs get no OpenShift run there (recommended: kind only until
-  P.2e). ✅ only after the first publishing run passes it.
+  deleted only by name), and the fourteen images that need escalate/bind,
+  webhooks or CRDs get no OpenShift run there (owner: kind only until P.2e). ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.
@@ -166,7 +165,7 @@ promoted to Red Hat.*
 proven on each OpenShift version we support, not one, so that "passed on
 OpenShift" is true for the version a customer actually runs.*
 - **Why:** P.2b level 2 tests on one cluster, shared with other workloads,
-  so it proves one version, and cannot test the fifteen images that need
+  so it proves one version, and cannot test the fourteen images that need
   escalate/bind, webhooks or CRDs (ADR-007 rev 5); dedicated clusters here
   could. Customers run several; OpenShift also changes what is available by
   version (Gateway API resources: BackendTLSPolicy from 4.22, TLSRoute later;

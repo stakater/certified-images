@@ -400,3 +400,18 @@ issue. The publish gate is unchanged. Group C (#229) confirmed the secrets
 grants in cloudnative-pg's, plugin-barman-cloud's, group-sync-operator's and
 kcp-operator's upstream ClusterRoles, and kcp-operator's `kubectl create
 namespace`; its namespace-scoped option is weighed in ADR-007 rev 5.
+
+**Owner's decision (2026-12-04, later).** Option (c): kind only for the
+waived images until a dedicated cluster exists (P.2e). Fifteen images are
+waived: the fourteen above, stunner-gateway-operator included (OpenShift run
+47432413224 shows it installing 7 CRDs and 2 APIServices, which rev 5's role
+does not allow), plus traefik. traefik is waived for a
+different reason: it is vanilla-only by design (SA-9864 option A), and
+Traefik v3.8 needs Gateway API v1.7.0, which OpenShift 4.21 does not serve.
+Adding or renewing a waiver no longer republishes the image:
+`changed-images.sh` ignores an `image.yaml` diff that touches only the
+waivers and comments.
+
+**Re-applying the role.** The cluster's owners re-apply `rbac.yaml` only
+after the janitor has swept what earlier runs left: once applied, the
+narrowed role can no longer delete CRDs.

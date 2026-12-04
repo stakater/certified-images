@@ -1393,6 +1393,45 @@ expect_pass "changed-images: a change to an image's tests only (functional/, smo
 expect_pass "changed-images: a change to the tests and the image lists the image" \
   ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
 
+# Nor does adding or renewing a waiver (test.functionalWaiver,
+# test.openshiftWaiver): it changes what is tested, not the image (owner,
+# 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
+CW="$TMP/changed-waivers"
+mkdir -p "$CW/scripts" "$CW/images/a"
+cp scripts/changed-images.sh "$CW/scripts/" 2>/dev/null
+(
+  cd "$CW" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  printf 'name: a\ntest:\n  command: ["--help"]\n' >images/a/image.yaml
+  git add . && git commit -q -m base
+  printf 'name: a\ntest:\n  # why\n  openshiftWaiver:\n    reason: "needs bind"\n    until: 2027-01-03\n  command: ["--help"]\n' >images/a/image.yaml
+  git add . && git commit -q -m "add a waiver"
+  sed -i.bak 's/2027-01-03/2027-02-01/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "renew it"
+  sed -i.bak 's/--help/--version/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "change the start-up test"
+  sed -i.bak 's/2027-02-01/2027-02-20/' images/a/image.yaml && rm images/a/image.yaml.bak && echo x >images/a/Containerfile
+  git add . && git commit -q -m "renew, and change the Containerfile"
+) >/dev/null 2>&1
+cwaived() { # <before> <after> <expected-json>
+  local got
+  got=$(cd "$CW" && scripts/changed-images.sh "$1" "$2") || return 1
+  [ "$got" = "$3" ] || {
+    echo "expected $3, got $got"
+    return 1
+  }
+}
+expect_pass "changed-images: adding a waiver to image.yaml lists nothing" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~4)" "$(git -C "$CW" rev-parse HEAD~3)" '[]'
+expect_pass "changed-images: renewing a waiver lists nothing" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~3)" "$(git -C "$CW" rev-parse HEAD~2)" '[]'
+expect_pass "changed-images: any other image.yaml change lists the image" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~2)" "$(git -C "$CW" rev-parse HEAD~1)" '["images/a"]'
+expect_pass "changed-images: a waiver and another file changed lists the image" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~1)" "$(git -C "$CW" rev-parse HEAD)" '["images/a"]'
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
