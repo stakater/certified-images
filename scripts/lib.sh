@@ -103,3 +103,47 @@ runner_protected() {
     | "clusterrolebinding.rbac.authorization.k8s.io/\(.metadata.name)",
       (select(.roleRef.kind == "ClusterRole") | "clusterrole.rbac.authorization.k8s.io/\(.roleRef.name)")' <<<"$crbs"
 }
+
+# Crossplane on a cluster that outlives the test (P.2b level 2). The tests that
+# install Crossplane (images/crossplane/smoke/, scripts/xpkg-smoke.sh) own its
+# cluster-scoped objects and remove them afterwards, so they must never adopt
+# another Crossplane's.
+#
+# crossplane_claim <namespace>: fail if Crossplane's CRDs are already on the
+# cluster (another Crossplane, or a run the sweep has not removed yet); else
+# mark <namespace> as the owner. A check that cannot ask fails.
+CROSSPLANE_OWNER=crossplane-smoke-owner
+crossplane_claim() {
+  local found
+  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>&1) || {
+    echo "could not ask whether Crossplane is already installed: $found" >&2
+    return 1
+  }
+  [ -z "$found" ] || {
+    echo "Crossplane is already installed on this cluster ($found): this test installs its own, and removes it afterwards" >&2
+    return 1
+  }
+  kubectl -n "$1" create configmap "$CROSSPLANE_OWNER" >/dev/null
+}
+
+# crossplane_remove <namespace> <helm release> <timeout seconds>: uninstall the
+# release. If <namespace> owns Crossplane, first delete every package and
+# composite definition while Crossplane still runs (their finalizers are its
+# to release, and their CRDs go with them); after the uninstall, delete
+# Crossplane's own CRDs (their objects go with them) and the webhook
+# configurations its init step made. Best effort: the smoke test's
+# before/after listing fails the run on anything left.
+crossplane_remove() {
+  local ns=$1 release=$2 timeout=$3 owned=""
+  kubectl -n "$ns" get configmap "$CROSSPLANE_OWNER" >/dev/null 2>&1 && owned=1
+  if [ -n "$owned" ]; then
+    kubectl delete compositeresourcedefinitions.apiextensions.crossplane.io,providers.pkg.crossplane.io,functions.pkg.crossplane.io,configurations.pkg.crossplane.io \
+      --all --timeout="$((timeout * 2))s" >/dev/null 2>&1 || true
+  fi
+  helm uninstall "$release" --namespace "$ns" --wait --timeout "$((timeout * 2))s" >/dev/null 2>&1 || true
+  [ -n "$owned" ] || return 0
+  kubectl get crd -o name 2>/dev/null | grep -E '\.(apiextensions|ops|pkg|protection)\.crossplane\.io$' |
+    xargs kubectl delete --ignore-not-found --timeout="$((timeout * 2))s" >/dev/null 2>&1 || true
+  kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name 2>/dev/null | grep '/crossplane' |
+    xargs kubectl delete --ignore-not-found >/dev/null 2>&1 || true
+}

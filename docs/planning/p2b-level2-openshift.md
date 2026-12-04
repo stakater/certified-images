@@ -323,6 +323,25 @@ the Crossplane chart's fixed UID 65532; and the RBAC cases above. Each is the
 image's own change. `client_pod` (scripts/functional-lib.sh) no longer forces
 UID 1001 when the cluster assigns one.
 
+**Crossplane and its packages (group D), after run 47338284494.** All eight
+failed at `helm is required`: the runner had no helm (now pinned as
+`HELM_IMAGE`, #229). Fixed since, from reading: the chart's UID/GID 65532 (helm merged it into our securityContext; null removes
+it when the cluster assigns the UID), a digest reference refused by
+`images/crossplane/smoke/deploy.sh`, and a cleanup that uninstalled Crossplane
+before its packages' finalizers were released and left its CRDs and webhook
+configuration (`crossplane_claim` / `crossplane_remove`, `scripts/lib.sh`).
+⚠️ Still not run on OpenShift. **They cannot pass under this RBAC by
+design**: installing Crossplane creates aggregated ClusterRoles (Kubernetes
+requires escalate, or every right, for an `aggregationRule`) and binds
+Crossplane's RBAC manager, which holds escalate and bind; its core role holds
+secrets and webhook configurations cluster-wide. Whoever installs Crossplane
+is therefore cluster-admin in effect, which `tests/run.sh` forbids for this
+runner; the cluster also holds other secrets, so no such identity is an
+option. What remains: Crossplane pre-installed by the cluster's owners (then
+the packages are tested on it, and the crossplane image itself is not tested
+here), or group D tested on kind only. The ADR-007 rev 5 pull request (#230)
+decides.
+
 **Human steps.** The cluster's owners: set the runner's namespace in
 `deploy/openshift-runner/rbac.yaml`, apply it, and keep one runner. The owner:
 review ADR-007 rev 4 and ADR-010 rev 4.

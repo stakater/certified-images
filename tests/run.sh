@@ -1733,6 +1733,39 @@ expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not p
 expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
   cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
   'namespaces clusterroles.rbac.authorization.k8s.io'
+# crossplane_claim / crossplane_remove (lib.sh): a Crossplane test removes
+# Crossplane's cluster-scoped objects only if its own Crossplane made them.
+XP="$TMP/xp" && mkdir -p "$XP/bin"
+cat >"$XP/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"$XLOG"
+case "$*" in
+  "get crd providers.pkg.crossplane.io"*) [ "${XP_FORBIDDEN:-}" ] && { echo forbidden; exit 1; }; [ "${XP_CRD:-}" ] && echo customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io ;;
+  *"get configmap"*) [ "${XP_OWNED:-}" ] || exit 1 ;;
+  "get crd -o name") printf 'customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io\ncustomresourcedefinition.apiextensions.k8s.io/other.example.com\n' ;;
+  "get validatingwebhookconfigurations"*) printf 'validatingwebhookconfiguration.admissionregistration.k8s.io/crossplane-no-usages\nvalidatingwebhookconfiguration.admissionregistration.k8s.io/other\n' ;;
+esac
+exit 0
+STUB
+cat >"$XP/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+echo "helm $*" >>"$XLOG"
+STUB
+chmod +x "$XP/bin/kubectl" "$XP/bin/helm"
+xp() { : >"$XP/log"; env PATH="$XP/bin:$PATH" XLOG="$XP/log" "$@" bash -c '. scripts/lib.sh; crossplane_claim ns && crossplane_remove ns rel 1'; }
+xp_removes_own() {
+  xp XP_OWNED=1 >/dev/null 2>&1 || return 1
+  grep -q 'create configmap crossplane-smoke-owner' "$XP/log" &&
+    grep -q 'delete .*providers.pkg.crossplane.io.* --all' "$XP/log" &&
+    grep -q 'delete .*customresourcedefinition.*/providers.pkg.crossplane.io' "$XP/log" &&
+    grep -q 'delete .*/crossplane-no-usages' "$XP/log" &&
+    ! grep -q 'other' "$XP/log"
+}
+expect_pass "crossplane_remove: removes the packages, then its own CRDs and webhook configuration, nothing else" xp_removes_own
+xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'helm uninstall rel' "$XP/log"; }
+expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
+expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
+expect_fail "crossplane_claim: a cluster it cannot ask fails" "could not ask" xp XP_FORBIDDEN=1
 labels_new_objects() {
   # The run itself fails (the new object stays in this stub); the label is
   # what is checked here.
