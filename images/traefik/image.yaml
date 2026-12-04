@@ -1,0 +1,78 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-9901. Admission (ADR-002 rule 1), checked 2026-12-04:
+#   (a) no Red Hat image we may ship as an operand: Red Hat's devspaces/traefik
+#       images are licensed only as part of OpenShift Dev Spaces;
+#   (b) MIT (LICENSE.md at the tag);
+#   (c) maintained: v3.8.0 released 2026-11-23;
+#   (d) SCO deploys it as its Gateway API controller (owner).
+kind: container
+name: traefik
+displayName: Stakater build of Traefik Proxy
+summary: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
+description: >-
+  Traefik Proxy is a reverse proxy and load balancer that routes HTTP, gRPC and TCP traffic, and a Kubernetes Gateway API controller. This image holds Traefik with its web dashboard built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [traefik, gateway-api, ingress, reverse-proxy, load-balancer]
+upstream:
+  repo: https://github.com/traefik/traefik
+  # renovate: datasource=github-tags depName=traefik/traefik
+  version: v3.8.0
+  commit: 644b1f19cf031ec079cca10fad0c86e5ab7181b7 # tag must dereference to this (ADR-003)
+  license: MIT
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the Go modules, the
+  # web UI's Yarn packages (webui/yarn.lock), and the Yarn program itself from
+  # our own lockfile (_tools/yarn, added by the patch below; ADR-003 decision 11).
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "yarn", "path": "webui"}, {"type": "npm", "path": "_tools/yarn"}]'
+# Differences from upstream's image, on purpose:
+#   - The web dashboard is built here from source, with the network off, and
+#     put into the binary (webui/embed.go), as upstream's release does.
+#   - The build date is not compiled in, so the same source gives the same
+#     binary. Version and codename are, as in upstream's Makefile.
+#   - UBI minimal in place of Alpine; same path (/traefik), entrypoint and
+#     port 80. Upstream declares /tmp a volume (plugins are unpacked there): a
+#     deployment with a read-only root filesystem mounts one, as the smoke test
+#     does.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["version"]
+# Smoke test: smoke/deploy.sh installs the Gateway API standard CRDs (v1.7.0,
+# checksum-pinned) and runs Traefik as the Gateway API controller of the test
+# namespace, under restricted pod security with no route to the internet, next
+# to backends it routes to. functional/test.bats then proves HTTPS, gRPC,
+# re-encryption to a TLS backend with its hostname checked, a websocket
+# upgrade, allowedRoutes, and the built-in dashboard.
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of MIT software on UBI.
+staging:
+  visibility: public
+consumers:
+  - stakater-cloud-orchestrator # SCO (owner, 2026-12-04)
+# Deviations from upstream (ADR-002 rule 2, ADR-003 decisions 10 and 11).
+deviations:
+  - patch: patches/0001-add-yarn-tool-lockfile.patch
+    kind: lockfile
+    # The build tool this lockfile names, and where upstream pins its checksum.
+    # The Containerfile fails unless bin/yarn.js has that sha512 (rule 24).
+    tool: "@yarnpkg/cli-dist@4.18.1"
+    checksum: webui/package.json packageManager
+    reason: >-
+      Upstream builds its web UI with Yarn 4.18.1, which corepack downloads at
+      build time (webui/package.json packageManager); Hermeto prefetches the
+      UI's packages but not Yarn. This adds _tools/yarn/package.json and
+      package-lock.json naming only @yarnpkg/cli-dist 4.18.1 from the npm
+      registry, with its registry integrity, so Hermeto's npm fetcher
+      prefetches it. Written by hand on 2026-12-04; the sha512 upstream pins
+      was checked that day to be the hash of bin/yarn.js in that npm package.
+      When upstream moves to another Yarn, the build fails until this patch is
+      regenerated for that version.
+    upstreamPR: none # nothing to offer: upstream does not need it

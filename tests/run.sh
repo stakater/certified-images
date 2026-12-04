@@ -555,6 +555,38 @@ mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
 expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
 
+# rule 24 (ADR-003 decision 11): a lockfile of our own for a build tool that
+# upstream fetches at build time. It must say where upstream pins the tool's
+# checksum, and the Containerfile must check the tool against it.
+tool_yaml() { # <case> <deviation lines after "kind: lockfile"> [Containerfile line]
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  mkdir -p "$dir/patches" && : >"$dir/patches/0001-tool.patch"
+  printf 'deviations:\n  - patch: patches/0001-tool.patch\n    kind: lockfile\n    reason: upstream fetches its package manager at build time\n%s' "$2" >>"$dir/image.yaml"
+  [ -z "${3:-}" ] || printf '%s\n' "$3" >>"$dir/Containerfile"
+  echo "$dir"
+}
+CHECK_LINE='RUN sha512sum -c sum _tools/yarn/node_modules/@yarnpkg/cli-dist/bin/yarn.js'
+dir=$(tool_yaml tool-good '    tool: "@yarnpkg/cli-dist@4.18.1"
+    checksum: webui/package.json packageManager
+' "$CHECK_LINE")
+expect_pass "check-image: a tool lockfile with upstream's checksum, checked in the Containerfile, passes rule 24" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-no-checksum '    tool: "@yarnpkg/cli-dist@4.18.1"
+' "$CHECK_LINE")
+expect_fail "check-image: a tool lockfile that does not say where upstream pins its checksum fails rule 24" "rule 24:.*checksum" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-unchecked '    tool: "@yarnpkg/cli-dist@4.18.1"
+    checksum: webui/package.json packageManager
+' '# sha512sum node_modules/@yarnpkg/cli-dist/bin/yarn.js, only a comment')
+expect_fail "check-image: a tool lockfile the Containerfile never checks fails rule 24" "rule 24:.*Containerfile" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-no-version '    tool: "@yarnpkg/cli-dist"
+    checksum: webui/package.json packageManager
+' "$CHECK_LINE")
+expect_fail "check-image: a tool without an exact version fails rule 24" "rule 24:.*version" scripts/check-image.sh "$dir"
+dir=$(mutate tool-on-cve-patch image.yaml 's/^consumers: \[\]/consumers: []/')
+mkdir -p "$dir/patches" && : >"$dir/patches/0001-x.patch"
+printf 'deviations:\n  - patch: patches/0001-x.patch\n    reason: bump\n    fixes: [CVE-2026-1]\n    tool: "x@1.0.0"\n' >>"$dir/image.yaml"
+expect_fail "check-image: only a lockfile deviation may name a tool (rule 24)" "rule 24:.*lockfile" scripts/check-image.sh "$dir"
+
 # ------------------------------------------------------- check-hygiene.sh
 # Checks applied to every image (ADR-010 layer 4, story T.1 step 3), copied
 # from Docker Official Images, Hummingbird and dockle. They work on what
