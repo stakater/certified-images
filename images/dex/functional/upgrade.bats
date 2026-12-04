@@ -101,7 +101,23 @@ deploy() {
       } ],
       volumes: [ { name: "config", configMap: { name: ($name + "-config") } } ]
     } }' | kubectl -n "$NS" apply -f - >/dev/null || return 1
-  kubectl -n "$NS" wait --for=condition=Ready "pod/$NAME" --timeout="$2s" >/dev/null
+  if ! kubectl -n "$NS" wait --for=condition=Ready "pod/$NAME" --timeout="$2s" >/dev/null; then
+    # Why it is not Ready, so a failure explains itself (#171).
+    echo "# pod: $(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.phase} {.status.containerStatuses[0].state}' 2>&1)"
+    kubectl -n "$NS" logs "$NAME" -c app --tail=20 2>&1 | sed 's/^/# /'
+    return 1
+  fi
+}
+# etcd_reachable: etcd answers through its Service, the way Dex reaches it.
+# A Ready etcd pod is not enough: the Service can route to it a moment later,
+# and Dex, started in that moment, exits and (restartPolicy Never) stays down
+# (#171).
+etcd_reachable() {
+  local deadline=$(($(date +%s) + 120))
+  until kubectl -n "$NS" exec "$CLIENT" -- curl -s -m 3 "http://$NAME-etcd:2379/health" 2>/dev/null | grep -q '"health":"true"'; do
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    sleep 2
+  done
 }
 image() { kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.spec.containers[0].image}'; }
 token() { # <form fields...>: the token endpoint's answer, asked from the client pod
@@ -122,14 +138,15 @@ kids() { kubectl get --raw "/api/v1/namespaces/$NS/pods/$NAME:5556/proxy/dex/key
 @test "the previous release runs Dex on etcd storage" {
   kubectl -n "$NS" wait --for=condition=Ready "pod/$NAME-etcd" --timeout=120s >/dev/null ||
     fail "the etcd fixture did not become ready"
+  client_pod "$NS" "$CLIENT" "${TEST_RUN_AS_USER:-}" ||
+    fail "could not start the client pod the requests are made from"
+  etcd_reachable || fail "the etcd fixture does not answer through its Service"
   # The release that is already published gets longer to start than the build
   # under test: when the build is the stand-in, it must be the build that fails.
   run deploy "$PREVIOUS" "$((TIMEOUT > 120 ? TIMEOUT : 120))"
   assert_success
   run image
   assert_output "$PREVIOUS"
-  client_pod "$NS" "$CLIENT" "${TEST_RUN_AS_USER:-}" ||
-    fail "could not start the client pod the requests are made from"
 }
 
 @test "control: a refresh token Dex did not issue is refused" {
