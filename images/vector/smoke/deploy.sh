@@ -135,7 +135,9 @@ data:
         region: us-east-1
         bucket: audit
         force_path_style: true
-        key_prefix: "{{ run }}/"
+        # A literal prefix first: Vector 0.63 refuses a key template that starts
+        # with event data (it confines object keys under a fixed prefix).
+        key_prefix: "runs/{{ run }}/"
         filename_extension: json
         compression: none
         encoding:
