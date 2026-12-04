@@ -1523,7 +1523,7 @@ expect_pass "smoke-test: on OpenShift the UID is left for the cluster to assign"
 
 # ---------------------------------- smoke-test.sh on a long-lived cluster
 # Level 2 runs on an OpenShift cluster that outlives every run (story P.2b,
-# 2026-12-04: dedicated to the factory's tests). By default each run gets a
+# shared with other workloads, ADR-007 rev 5). By default each run gets a
 # fresh namespace, made with a ProjectRequest so the runner is admin of that
 # project only; SMOKE_NAMESPACE keeps #70's fixed-namespace mode. A stub
 # kubectl logs every call and plays a cluster where the pod is admitted, Ready
@@ -1948,6 +1948,17 @@ runner_rbac() { # <file>
     echo "$f: more than listing webhooks"
     bad=1
   fi
+  # The cluster is shared (ADR-007 rev 5): deleting a CRD deletes every object
+  # of its kind, in every namespace, and an update rewrites another's API.
+  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | index("customresourcedefinitions")) | select(.verbs - ["get", "list", "watch"] | length > 0)] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: writing CRDs (shared cluster)"
+    bad=1
+  fi
+  # A delete has no escalation check: only the objects the tests make, by name.
+  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | any(. == "clusterroles" or . == "clusterrolebindings")) | select((.resourceNames // []) == []) | select(.verbs | any(. == "update" or . == "patch" or . == "delete" or . == "deletecollection"))] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: changing or deleting ClusterRoles or bindings not named (resourceNames)"
+    bad=1
+  fi
   # Every rule says why: a comment line right above it.
   if awk '/^  - apiGroups:/ && prev !~ /^  #/ { print FILENAME ":" FNR ": a rule without a comment above it"; bad = 1 } { prev = $0 } END { exit !bad }' "$f"; then
     bad=1
@@ -1960,6 +1971,8 @@ expect_fail "openshift-runner RBAC: escalate or bind is rejected" "escalate, bin
 expect_fail "openshift-runner RBAC: a binding to cluster-admin is rejected" "built-in all-powerful" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a right over secrets is rejected" "secrets" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a rule without a reason is rejected" "without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: any write on CRDs is rejected (shared cluster, ADR-007 rev 5)" "writing CRDs" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: changing or deleting RBAC objects not named is rejected (ADR-007 rev 5)" "not named" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.

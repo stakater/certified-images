@@ -1,5 +1,5 @@
 # What the factory's self-hosted GitHub runner may do on the OpenShift cluster
-# that is dedicated to the factory's tests (story P.2b level 2, ADR-007 rev 4,
+# its tests run on (story P.2b level 2, ADR-007 rev 5,
 # docs/planning/p2b-level2-openshift.md). Applied by the cluster's owners:
 # nothing in this repository applies it.
 #
@@ -34,7 +34,10 @@ rules:
     verbs: [create]
   # Every image's test: label its project for restricted pod security and
   # with the run; list namespaces for the before/after listing of the cluster
-  # and the sweep of earlier runs (scripts/smoke-sweep.sh).
+  # and the sweep of earlier runs (scripts/smoke-sweep.sh). ⚠️ Residual risk
+  # (ADR-007 rev 5): patch reaches every namespace on a shared cluster, so the
+  # runner could relabel another's (its pod security, a GitOps managed-by
+  # label). Kept until a narrower way to label its own project is shown.
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, list, watch, patch]
@@ -55,18 +58,30 @@ rules:
     resources: [securitycontextconstraints]
     resourceNames: [restricted-v2]
     verbs: [use]
-  # kube-state-metrics and OpenCost: their smoke/rbac.yaml makes a ClusterRole
-  # and a binding to the test's service account, deleted after the run. Also
-  # labelled with the run (patch) and swept if a run crashed (delete).
+  # kube-state-metrics, OpenCost and kube-rbac-proxy: their smoke/rbac.yaml
+  # makes ClusterRoles and bindings for the test's service accounts. Create
+  # and read any; RBAC lets the runner grant only what it holds.
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles, clusterrolebindings]
-    verbs: [get, list, watch, create, update, patch, delete]
-  # Operators whose tests install their CRDs (group-sync-operator,
-  # etcd-druid, cloudnative-pg). ⚠️ Those tests also need rights not granted
-  # here (escalate/bind, webhooks): they cannot pass level 2 yet.
+    verbs: [get, list, watch, create]
+  # The same tests' objects, by name only: deleted after the run, labelled
+  # with the run (patch) and swept if a run crashed (delete). The cluster is
+  # shared (ADR-007 rev 5) and a delete has no escalation check, so the
+  # runner may change or delete no other ClusterRole or binding, its own
+  # included.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    resourceNames: [smoke-kube-state-metrics, smoke-opencost, smoke-kube-rbac-proxy-auth,
+                    smoke-kube-rbac-proxy-metrics]
+    verbs: [update, patch, delete]
+  # The cluster is listed before and after each run (below). Read only: the
+  # cluster is shared (ADR-007 rev 5), and deleting a CRD deletes every
+  # object of its kind in every namespace. A test that installs CRDs cannot
+  # pass level 2 here; each also needs escalate/bind for its operator's
+  # ClusterRole.
   - apiGroups: [apiextensions.k8s.io]
     resources: [customresourcedefinitions]
-    verbs: [get, list, watch, create, update, patch, delete]
+    verbs: [get, list, watch]
   # kube-state-metrics and OpenCost: the reads their ClusterRoles grant to the
   # test's service account (images/*/smoke/rbac.yaml). RBAC lets the runner
   # grant only what it holds, so it holds these reads cluster-wide. No secrets.

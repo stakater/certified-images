@@ -1,4 +1,7 @@
 # Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+# The cluster-scoped objects have fixed names: on the shared OpenShift cluster
+# the runner may delete only these names (deploy/openshift-runner/rbac.yaml,
+# ADR-007 rev 5), and one run uses it at a time.
 #
 # kube-rbac-proxy: the service account the proxy runs as, allowed to create
 # TokenReviews and SubjectAccessReviews (the built-in system:auth-delegator
@@ -26,7 +29,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: smoke-kube-rbac-proxy-auth-__NAMESPACE__
+  name: smoke-kube-rbac-proxy-auth
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -39,7 +42,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: smoke-kube-rbac-proxy-metrics-__NAMESPACE__
+  name: smoke-kube-rbac-proxy-metrics
 rules:
   - nonResourceURLs: [/metrics]
     verbs: [get]
@@ -47,11 +50,11 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: smoke-kube-rbac-proxy-metrics-__NAMESPACE__
+  name: smoke-kube-rbac-proxy-metrics
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: smoke-kube-rbac-proxy-metrics-__NAMESPACE__
+  name: smoke-kube-rbac-proxy-metrics
 subjects:
   - kind: ServiceAccount
     name: metrics-reader
