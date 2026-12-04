@@ -62,7 +62,7 @@ to GHCR, and promotion to Red Hat does not run unless it passes.
 
 | Object | Where | What |
 |---|---|---|
-| ServiceAccount `certified-images-runner` | the runner's namespace | the runner pod's identity, used by nothing else |
+| ServiceAccount `hardened-images-runner` | `stakater-actions-runner-controller` (the runner's namespace, confirmed 2026-12-04) | the runner pod's identity, used by nothing else |
 | Whatever the runner pod itself needs to run | the runner's namespace | decided by the cluster's owners |
 | Namespace `certified-images-smoke` | cluster | labels `pod-security.kubernetes.io/enforce: restricted`, `enforce-version: latest`, `security.openshift.io/scc.podSecurityLabelSync: "false"` |
 | RoleBinding → ClusterRole `admin` | `certified-images-smoke` | everything the test does happens here |

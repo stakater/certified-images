@@ -1,5 +1,5 @@
 # What the factory's self-hosted GitHub runner may do on the OpenShift cluster
-# that is dedicated to the factory's tests (story P.2b level 2, ADR-007 rev 4,
+# its tests run on (story P.2b level 2, ADR-007 rev 4,
 # docs/planning/p2b-level2-openshift.md). Applied by the cluster's owners:
 # nothing in this repository applies it.
 #
@@ -12,18 +12,22 @@
 # makes the runner admin of that project and of nothing else. tests/run.sh
 # ("openshift-runner RBAC") rejects a file that breaks any of this.
 #
-# ⚠️ The runner's namespace below is a guess: set it to the namespace the
-# runner pods (and the service account named in the runner scale set) run in.
+# The cluster is not dedicated to the tests: it also holds other secrets, so
+# the role stays scoped (checked with the cluster's owners, 2026-12-04). Names
+# are the cluster's: the runner pods run as ServiceAccount
+# hardened-images-runner in stakater-actions-runner-controller. Apply only when
+# the runner is idle: an object that appears during a run is treated as the
+# run's leftover.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: certified-images-runner
-  namespace: certified-images-runner
+  name: hardened-images-runner
+  namespace: stakater-actions-runner-controller
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: certified-images-runner
+  name: hardened-images-runner
 rules:
   # Every image's test: a fresh project per run (scripts/smoke-test.sh with
   # SMOKE_PROJECT_REQUEST=1). The runner becomes admin of each project it
@@ -157,15 +161,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: certified-images-runner
+  name: hardened-images-runner
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: certified-images-runner
+  name: hardened-images-runner
 subjects:
   - kind: ServiceAccount
-    name: certified-images-runner
-    namespace: certified-images-runner
+    name: hardened-images-runner
+    namespace: stakater-actions-runner-controller
 ---
 # Every image's test: the no-internet network policy allows the Kubernetes
 # API server, whose addresses are the EndpointSlices of default/kubernetes.
@@ -173,7 +177,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: certified-images-runner-api-endpoints
+  name: hardened-images-runner-api-endpoints
   namespace: default
 rules:
   # Every image's test: the API server's addresses, for the no-internet policy.
@@ -184,13 +188,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: certified-images-runner-api-endpoints
+  name: hardened-images-runner-api-endpoints
   namespace: default
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: certified-images-runner-api-endpoints
+  name: hardened-images-runner-api-endpoints
 subjects:
   - kind: ServiceAccount
-    name: certified-images-runner
-    namespace: certified-images-runner
+    name: hardened-images-runner
+    namespace: stakater-actions-runner-controller
