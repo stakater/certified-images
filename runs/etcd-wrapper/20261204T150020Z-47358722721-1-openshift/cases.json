@@ -1,0 +1,10 @@
+[
+  {
+    "result": "failed",
+    "name": "smoke: could not sweep what earlier runs left on this cluster"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: could not read the platform (the runner needs get on nodes and clusterversions.config.openshift.io, deploy/openshift-runner/)"
+  }
+]
