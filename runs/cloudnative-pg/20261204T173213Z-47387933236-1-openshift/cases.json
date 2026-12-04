@@ -1,0 +1,26 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1808 cluster-scoped objects of 34 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-cloudnative-pg-1796405553 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: /runner/_work/hardened-images/hardened-images/images/cloudnative-pg/smoke/deploy.sh failed: the image could not be deployed and brought up"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: cluster-scoped objects this run created are still there after its cleanup: apiservice.apiregistration.k8s.io/v1.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/backups.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/clusterimagecatalogs.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/clusters.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/databaseroles.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/databases.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/failoverquorums.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/imagecatalogs.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/poolers.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/publications.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/scheduledbackups.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/subscriptions.postgresql.cnpg.io. The cluster outlives the run: the image's smoke/cleanup.sh or its test's teardown must delete them, or scripts/leftovers-allowed.txt must say why they may stay"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
