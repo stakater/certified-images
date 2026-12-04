@@ -55,7 +55,14 @@ echo "published=true"
 echo "tag=$tag"
 echo "ref=$ref"
 echo "digest=$digest"
-if SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
+# RETEST_PLATFORM=openshift: level 2, on the OpenShift cluster kubectl points
+# at, by digest (scripts/smoke-openshift.sh); otherwise a throwaway kind cluster.
+if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
+  smoke=("$ROOT/scripts/smoke-openshift.sh" "${ref%:*}@$digest" "$DIR")
+else
+  smoke=("$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR")
+fi
+if SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1; then
   echo "result=passed"
 else
   echo "result=failed"

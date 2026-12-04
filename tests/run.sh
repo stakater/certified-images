@@ -973,12 +973,19 @@ expect_fail "workflows: a workflow without top-level permissions is rejected" "n
   workflows_declare_permissions "$TMP/no-permissions.yaml"
 
 # SA-9821: harden-runner is the first step of every job, so it sees all egress.
+# One exemption, by label: a job on the self-hosted OpenShift runner
+# (openshift-smoke). harden-runner's action monitors a GitHub-hosted VM; on a
+# runner pod in a cluster it does nothing without StepSecurity's own agent
+# installed there, so the step would claim monitoring that does not happen
+# (docs/hardened-actions.md). Any other runner still needs it.
 jobs_start_with_harden_runner() {
   awk '
+    /^  [A-Za-z0-9_-]+:/ { exempt = 0 }
+    /^    runs-on:.*openshift-smoke/ { exempt = 1 }
     /^ +steps:$/ { want = 1; next }
     want && /^ *(#.*)?$/ { next }
     want {
-      if ($0 !~ /^ +- uses: step-security\/harden-runner@/) { print FILENAME ":" FNR ": first step is not harden-runner: " $0; bad = 1 }
+      if (!exempt && $0 !~ /^ +- uses: step-security\/harden-runner@/) { print FILENAME ":" FNR ": first step is not harden-runner: " $0; bad = 1 }
       want = 0
     }
     END { exit bad }
@@ -988,6 +995,11 @@ expect_pass "workflows: every job's first step is harden-runner" \
   jobs_start_with_harden_runner "${WORKFLOW_FILES[@]}"
 expect_fail "workflows: a job that does not start with harden-runner is rejected" "first step is not harden-runner" \
   jobs_start_with_harden_runner "$FIX/bad/workflows/insecure.yaml"
+expect_pass "workflows: a job on the OpenShift runner (openshift-smoke) is exempt from harden-runner" \
+  jobs_start_with_harden_runner "$FIX/bad/workflows/self-hosted.yaml"
+sed 's/openshift-smoke/some-other-runner/' "$FIX/bad/workflows/self-hosted.yaml" >"$TMP/other-self-hosted.yaml"
+expect_fail "workflows: any other self-hosted runner still needs harden-runner first" "first step is not harden-runner" \
+  jobs_start_with_harden_runner "$TMP/other-self-hosted.yaml"
 
 # SA-9818: every action by a full commit SHA, with the version in a comment,
 # which Renovate keeps current. This repository's own reusable workflows (./)
@@ -1001,18 +1013,92 @@ expect_pass "workflows: every action is pinned by commit SHA with a version comm
   actions_pinned_by_sha "${WORKFLOW_FILES[@]}"
 expect_fail "workflows: an action used by tag is rejected" "actions/checkout@v6" \
   actions_pinned_by_sha "$FIX/bad/workflows/insecure.yaml"
-# ADR-007 rev 3: a self-hosted runner only runs an already staged digest on a
-# cluster. One job may use it, and Red Hat is not reached around that job.
-self_hosted_only_for_openshift() {
-  local hits
-  hits=$(grep -nE '^ +runs-on:.*self-hosted' .github/workflows/*.yaml)
-  [ "$(printf '%s\n' "$hits" | grep -c .)" = 1 ] || {
-    echo "expected exactly one self-hosted job, found: ${hits:-none}"
+# ADR-007 rev 4: the self-hosted OpenShift runner only runs an already
+# published digest on its cluster. A self-hosted runner must never run a pull
+# request's code, so a job on it lives in no workflow a pull request triggers,
+# and its own if: refuses pull-request events too: build-certify.yaml is called
+# by images.yaml on pull requests, and a called workflow sees the caller's
+# event. It holds no secret and only a read token, and every such job shares
+# one concurrency group, because they share one cluster.
+# workflow_jobs <file>: one line per job, |-separated: name, runs-on line,
+# if line, permissions, uses a secret (yes|no), concurrency group.
+workflow_jobs() {
+  awk '
+    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^[^ #]/ { flush(); job = ""; injobs = 0 }
+    injobs && /^  [A-Za-z0-9_-]+:/ {
+      flush(); job = $1; sub(/:$/, "", job)
+      runs = cond = perm = grp = ""; sec = "no"; inperm = 0; next
+    }
+    injobs && job != "" {
+      if (inperm && $0 ~ /^      [a-z-]+:/) { perm = perm " " $1 $2; next }
+      inperm = 0
+      if ($0 ~ /^    runs-on:/) runs = $0
+      if ($0 ~ /^    if:/) cond = $0
+      if ($0 ~ /^    permissions:/) { inperm = 1; perm = "permissions:"; next }
+      if ($0 ~ /^      group:/) grp = $2
+      if ($0 ~ /secrets\./) sec = "yes"
+    }
+    END { flush() }
+  ' "$1"
+}
+self_hosted_rules() {
+  local f bad=0 triggers job runs cond perm sec grp
+  for f in "$@"; do
+    triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { sub(/:.*/, ""); sub(/^ +/, ""); print }' "$f")
+    while IFS='|' read -r job runs cond perm sec grp; do
+      [[ "$runs" == *self-hosted* ]] || continue
+      if grep -qxE 'pull_request|pull_request_target' <<<"$triggers"; then
+        echo "$f: job $job runs on a self-hosted runner in a workflow that pull requests trigger"
+        bad=1
+      fi
+      if [[ "$cond" != *"github.event_name != 'pull_request'"* || "$cond" != *"github.event_name != 'pull_request_target'"* ]]; then
+        echo "$f: job $job runs on a self-hosted runner without refusing pull-request events in its if:"
+        bad=1
+      fi
+      if [ "$sec" = yes ]; then
+        echo "$f: job $job runs on a self-hosted runner and uses a secret"
+        bad=1
+      fi
+      if [ "$perm" != "permissions: contents:read" ]; then
+        echo "$f: job $job runs on a self-hosted runner and must ask for contents: read and nothing else (has: ${perm:-none})"
+        bad=1
+      fi
+      if [ "$grp" != openshift-smoke ]; then
+        echo "$f: job $job runs on a self-hosted runner outside the one concurrency group openshift-smoke"
+        bad=1
+      fi
+    done < <(workflow_jobs "$f")
+  done
+  return $bad
+}
+expect_pass "workflows: self-hosted jobs are unreachable from pull requests, hold no secret, read only, one concurrency group" \
+  self_hosted_rules "${WORKFLOW_FILES[@]}"
+self_hosted_count() {
+  local got
+  got=$(grep -lE '^    runs-on:.*self-hosted' .github/workflows/*.yaml | paste -sd' ' -)
+  [ "$got" = '.github/workflows/build-certify.yaml .github/workflows/openshift-janitor.yaml .github/workflows/retest.yaml' ] || {
+    echo "self-hosted jobs in: $got"
     return 1
   }
-  grep -B4 -E '^ +runs-on:.*self-hosted' .github/workflows/build-certify.yaml | grep -q '^  openshift:$'
 }
-expect_pass "workflows: only the openshift job runs on a self-hosted runner" self_hosted_only_for_openshift
+expect_pass "workflows: the self-hosted runner is used by build-certify (level 2), retest and the janitor only" self_hosted_count
+expect_fail "workflows: a self-hosted job in a workflow pull requests trigger is rejected" "workflow that pull requests trigger" \
+  self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+expect_fail "workflows: a self-hosted job without the pull-request guard in its if: is rejected" "without refusing pull-request events" \
+  self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+expect_fail "workflows: a self-hosted job that uses a secret is rejected" "uses a secret" \
+  self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+expect_fail "workflows: a self-hosted job with more than a read token is rejected" "contents: read and nothing else" \
+  self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+expect_fail "workflows: a self-hosted job outside the cluster's concurrency group is rejected" "one concurrency group" \
+  self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+# The guard alone, in a called workflow: a workflow_call workflow is reached
+# from whatever calls it, so the if: must hold even with no pull_request here.
+sed -e 's/^  pull_request:$/  workflow_call:/' "$FIX/bad/workflows/self-hosted.yaml" >"$TMP/called-self-hosted.yaml"
+expect_fail "workflows: a called workflow's self-hosted job still needs the pull-request guard" "without refusing pull-request events" \
+  self_hosted_rules "$TMP/called-self-hosted.yaml"
 redhat_waits_for_openshift() {
   grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, openshift\]'
 }
@@ -1337,23 +1423,48 @@ rendered_omits_uid() {
 }
 expect_pass "smoke-test: on OpenShift the UID is left for the cluster to assign" rendered_omits_uid
 
-# ------------------------------------------- smoke-test.sh, fixed namespace
-# Level 2 runs in one namespace the cluster's owners created, with no right to
-# create, label or delete namespaces. A stub kubectl logs every call and plays
-# a cluster where the pod is admitted, Ready and serving.
+# ---------------------------------- smoke-test.sh on a long-lived cluster
+# Level 2 runs on an OpenShift cluster that outlives every run (story P.2b,
+# 2026-12-04: dedicated to the factory's tests). By default each run gets a
+# fresh namespace, made with a ProjectRequest so the runner is admin of that
+# project only; SMOKE_NAMESPACE keeps #70's fixed-namespace mode. A stub
+# kubectl logs every call and plays a cluster where the pod is admitted, Ready
+# and serving. STUB_CANI answers "kubectl auth can-i create" (yes or no); the
+# identity may list every kind (STUB_CANLIST, can-i --list); STUB_BEFORE and
+# STUB_AFTER are the cluster-scoped objects listed before the run and every
+# time after; STUB_SWEEP is what carries a run label from earlier runs, and
+# STUB_NAMESPACES the cluster's namespaces.
 FN="$TMP/fixed-ns"
-mkdir -p "$FN/bin"
+mkdir -p "$FN/bin" "$FN/image-good"
+# The image without its functional test: these cases are about the namespace,
+# not the mutation check.
+cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$FN/image-good/"
 cat >"$FN/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$KLOG"
 case "$*" in
+  'auth can-i create '*)
+    echo "${STUB_CANI:-no}"
+    [ "${STUB_CANI:-no}" = yes ]
+    exit
+    ;;
+  'auth can-i --list'*) printf '%b\n' "${STUB_CANLIST:-Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]}" ;;
+  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\n' ;;
+  'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
+  *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
+  'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
+  'get namespaces,'*' -o name')
+    # The first listing is before the run, every later one after it.
+    if [ -e "$KLOG.listed" ]; then printf '%s' "${STUB_AFTER:-}"; else printf '%s' "${STUB_BEFORE:-}"; fi
+    touch "$KLOG.listed"
+    ;;
   *'type=="Ready"'*) printf True ;;
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
-  *'openshift\.io/scc'*) printf '%s' "${STUB_SCC:-}" ;;
+  *'get pods -o json'*) printf '{"items":[{"metadata":{"name":"smoke","annotations":{"openshift.io/scc":"%s"}}}]}' "${STUB_SCC:-}" ;;
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
-  *'apply -f -'*) cat >/dev/null ;;
+  *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
 esac
 exit 0
 STUB
@@ -1363,11 +1474,12 @@ fixed_smoke() {
   local log=$1
   shift
   : >"$log"
-  env PATH="$FN/bin:$PATH" KLOG="$log" "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$FIX/image-good"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-good"
 }
 fixed_ns_untouched() {
   fixed_smoke "$FN/untouched.log" SMOKE_NAMESPACE=fixed >/dev/null 2>&1 || return 1
-  if grep -nE '(create|label|delete) namespace' "$FN/untouched.log"; then return 1; fi
+  if grep -nE '^(create|label|delete) namespace|ProjectRequest|delete projects' "$FN/untouched.log"; then return 1; fi
   grep -q -- '-n fixed apply -f -' "$FN/untouched.log"
 }
 expect_pass "smoke-test: in a fixed namespace, no namespace is created, labelled or deleted, and the pod goes there" fixed_ns_untouched
@@ -1382,11 +1494,102 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# Fresh namespace, the default: made, labelled with the run and for
+# restricted pod security, and deleted. On OpenShift (SMOKE_PROJECT_REQUEST=1)
+# through the project API, so the runner needs no right over other namespaces.
+fresh_namespace() { # <log> <made pattern> <deleted pattern> [VAR=value...]
+  local log=$1 made=$2 gone=$3
+  shift 3
+  fixed_smoke "$log" "$@" >/dev/null 2>&1 || return 1
+  grep -qE "$made" "$log" &&
+    grep -qE '^label namespace smoke-image-good-[0-9]+ --overwrite stakater.com/smoke-run=smoke-image-good-[0-9]+ .*pod-security.kubernetes.io/enforce=restricted' "$log" &&
+    grep -qE "$gone" "$log"
+}
+expect_pass "smoke-test: by default each run makes its own namespace, labelled with the run, and deletes it" \
+  fresh_namespace "$FN/fresh.log" '^create namespace smoke-image-good-' '^delete namespace smoke-image-good-'
+expect_pass "smoke-test: on OpenShift the namespace is a ProjectRequest, deleted as a project" \
+  fresh_namespace "$FN/project.log" '"kind": ?"ProjectRequest"' '^delete projects.project.openshift.io smoke-image-good-' SMOKE_PROJECT_REQUEST=1
+# Cluster-scoped leftovers: the cluster outlives the run, so what a run
+# created outside its namespace must be gone after it.
+leftover_says() { # <log> <pattern> [VAR=value...]: the run passes and prints a line matching <pattern>
+  local log=$1 pattern=$2 out
+  shift 2
+  out=$(fixed_smoke "$log" "$@" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  grep -qE -- "$pattern" <<<"$out"
+}
+expect_pass "smoke-test: an identity that can create no cluster-scoped object cannot leave one, and says so" \
+  leftover_says "$FN/cani-no.log" '^ok   - this identity can create no cluster-scoped object' SMOKE_NAMESPACE=fixed STUB_CANI=no
+# Any new cluster-scoped object, whoever made it (the test, a chart, the
+# software under test), fails the run, by name.
+expect_fail "smoke-test: a new ClusterRole left after the run fails it, by name" "still there.*clusterrole.rbac.authorization.k8s.io/smoke-x" \
+  fixed_smoke "$FN/left.log" STUB_CANI=yes STUB_AFTER='clusterrole.rbac.authorization.k8s.io/smoke-x'
+expect_pass "smoke-test: with nothing left behind, the run says the cluster is as it found it" \
+  leftover_says "$FN/clean.log" '^ok   - every cluster-scoped object this run created is gone' STUB_CANI=yes
+expect_pass "smoke-test: new objects that scripts/leftovers-allowed.txt lets stay (a node joined) do not fail the run" \
+  leftover_says "$FN/allowed.log" '^ok   - every cluster-scoped object this run created is gone' STUB_CANI=yes STUB_AFTER='node/worker-9'
+expect_pass "smoke-test: on a throwaway cluster (SMOKE_LEFTOVERS=report) a leftover is reported, not failed" \
+  leftover_says "$FN/report.log" '^note - .*clusterrole.rbac.authorization.k8s.io/x' STUB_CANI=yes SMOKE_LEFTOVERS=report STUB_AFTER='clusterrole.rbac.authorization.k8s.io/x'
+expect_fail "smoke-test: an identity that may create cluster-scoped objects but list none fails, it is not skipped" "list none" \
+  fixed_smoke "$FN/nolist.log" STUB_CANI=yes STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]'
+# The sweep: what earlier runs left goes first, before this run lists the cluster.
+sweeps_first() {
+  fixed_smoke "$FN/sweep.log" STUB_CANI=yes STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' \
+    STUB_NAMESPACES="$(printf 'namespace/default\nnamespace/smoke-opencost-1\n')" >/dev/null 2>&1 || return 1
+  grep -q '^delete clusterrole.rbac.authorization.k8s.io/smoke-old' "$FN/sweep.log" &&
+    grep -q '^delete namespace/smoke-opencost-1' "$FN/sweep.log" &&
+    ! grep -q '^delete namespace/default' "$FN/sweep.log"
+}
+expect_pass "smoke-test: on a long-lived cluster, what earlier runs left (run label, smoke- namespaces) is swept first" sweeps_first
+no_sweep_when_throwaway() {
+  fixed_smoke "$FN/nosweep.log" STUB_CANI=yes SMOKE_LEFTOVERS=report STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' >/dev/null 2>&1 || return 1
+  ! grep -q '^delete clusterrole' "$FN/nosweep.log"
+}
+expect_pass "smoke-test: on a throwaway cluster (report) nothing is swept" no_sweep_when_throwaway
+sweep_projects() {
+  : >"$FN/sweep-p.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-p.log" STUB_PROJECTS=1 STUB_NAMESPACES='namespace/smoke-x-1' scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -q '^delete projects.project.openshift.io/smoke-x-1' "$FN/sweep-p.log"
+}
+expect_pass "smoke-sweep: on OpenShift a namespace is swept as a project" sweep_projects
+expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
+# The allow-list: every line says why.
+allowed_reasons() { # <file>
+  ! sed -e '/^#/d' -e '/^[[:space:]]*$/d' "$1" | grep -vE '^[^[:space:]#]+[[:space:]]+# [^[:space:]].{9,}'
+}
+expect_pass "leftovers-allowed: every entry has a reason" allowed_reasons scripts/leftovers-allowed.txt
+printf '^clusterrole\\.rbac\\.authorization\\.k8s\\.io/\n' >"$TMP/allowed-bad.txt"
+expect_fail "leftovers-allowed: an entry without a reason is rejected" "clusterrole" allowed_reasons "$TMP/allowed-bad.txt"
+cani_is() { # <rules> <expected kinds>: the kinds a rule list lets this identity list
+  local got
+  got=$(env PATH="$FN/bin:$PATH" KLOG="$FN/cani.log" STUB_CANLIST="$1" bash -c '. scripts/lib.sh; cluster_listable_kinds' | paste -sd' ' -)
+  [ "$got" = "$2" ] || {
+    echo "got '$got'"
+    return 1
+  }
+}
+expect_pass "cluster_listable_kinds: a wildcard rule lists every kind" \
+  cani_is 'R N RN V\n*.*   []   []   [*]' 'namespaces clusterroles.rbac.authorization.k8s.io nodes'
+expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
+  cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
+  'namespaces clusterroles.rbac.authorization.k8s.io'
+labels_new_objects() {
+  fixed_smoke "$FN/mark.log" STUB_CANI=yes STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/old' \
+    STUB_AFTER="$(printf 'clusterrole.rbac.authorization.k8s.io/old\nclusterrole.rbac.authorization.k8s.io/new')" >/dev/null 2>&1 || return 1
+  grep -qE '^label clusterrole.rbac.authorization.k8s.io/new stakater.com/smoke-run=smoke-image-good-[0-9]+' "$FN/mark.log" &&
+    ! grep -q '^label clusterrole.rbac.authorization.k8s.io/old' "$FN/mark.log"
+}
+expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label; older ones do not" labels_new_objects
 
 # ------------------------------------------------------ smoke-openshift.sh
-# Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh in the
-# fixed namespace, with the UID left to the cluster and restricted-v2 required.
-# A stub engine stands in for docker; a stub smoke test records what it gets.
+# Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a
+# fresh project (or SMOKE_NAMESPACE), the UID left to the cluster,
+# restricted-v2 required and leftovers failing the run; then the platform,
+# which must be OpenShift. A stub engine stands in for docker; a stub smoke
+# test and a stub platform-info record what they get.
 SO="$TMP/smoke-openshift"
 mkdir -p "$SO"
 cat >"$SO/engine" <<'STUB'
@@ -1402,27 +1605,60 @@ cat >"$SO/smoke-test" <<'STUB'
 #!/usr/bin/env bash
 {
   echo "args=$*"
-  echo "SMOKE_NAMESPACE=$SMOKE_NAMESPACE"
+  echo "SMOKE_NAMESPACE=[${SMOKE_NAMESPACE:-}]"
+  echo "SMOKE_PROJECT_REQUEST=[${SMOKE_PROJECT_REQUEST:-}]"
   echo "SMOKE_RUN_AS_USER=[${SMOKE_RUN_AS_USER-unset}]"
   echo "SMOKE_REQUIRE_SCC=$SMOKE_REQUIRE_SCC"
+  echo "SMOKE_LEFTOVERS=$SMOKE_LEFTOVERS"
   echo "kubectl=$(command -v kubectl)"
 } >>"$SO_LOG"
+exit "${STUB_SMOKE_EXIT:-0}"
 STUB
-chmod +x "$SO/engine" "$SO/smoke-test"
+cat >"$SO/platform-info" <<'STUB'
+#!/usr/bin/env bash
+echo "platform-info $*" >>"$SO_LOG"
+printf '{"platform":"%s","kubernetes-version":"v1.33.5","openshift-version":"4.20.3"}\n' "${STUB_PLATFORM:-openshift}"
+STUB
+chmod +x "$SO/engine" "$SO/smoke-test" "$SO/platform-info"
+so_run() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test" PLATFORM_INFO="$SO/platform-info" "$@" \
+    scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good"
+}
 smoke_openshift_contract() {
   local log="$SO/run.log"
-  : >"$log"
-  SO_LOG=$log ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test" \
-    scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 || return 1
+  so_run "$log" >/dev/null 2>&1 || return 1
   grep -q "^create $KUBECTL_IMAGE" "$log" &&
     grep -q '^args=registry.example/img@sha256:abc tests/fixtures/image-good$' "$log" &&
-    grep -q '^SMOKE_NAMESPACE=certified-images-smoke$' "$log" &&
+    grep -q '^SMOKE_NAMESPACE=\[\]$' "$log" &&
+    grep -q '^SMOKE_PROJECT_REQUEST=\[1\]$' "$log" &&
     grep -q '^SMOKE_RUN_AS_USER=\[\]$' "$log" &&
     grep -q '^SMOKE_REQUIRE_SCC=restricted-v2$' "$log" &&
+    grep -q '^SMOKE_LEFTOVERS=fail$' "$log" &&
     ! grep -q "^kubectl=$" "$log"
 }
 KUBECTL_IMAGE=$(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-)
-expect_pass "smoke-openshift: kubectl from the pinned image, the fixed namespace, UID from the cluster, restricted-v2 required" smoke_openshift_contract
+expect_pass "smoke-openshift: kubectl from the pinned image, a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
+smoke_openshift_fixed() {
+  so_run "$SO/fixed.log" SMOKE_NAMESPACE=certified-images-smoke >/dev/null 2>&1 || return 1
+  grep -q '^SMOKE_NAMESPACE=\[certified-images-smoke\]$' "$SO/fixed.log" &&
+    grep -q '^SMOKE_PROJECT_REQUEST=\[\]$' "$SO/fixed.log"
+}
+expect_pass "smoke-openshift: SMOKE_NAMESPACE keeps the fixed-namespace mode, with no project made" smoke_openshift_fixed
+smoke_openshift_platform() {
+  so_run "$SO/platform.log" SMOKE_PLATFORM_OUT="$SO/platform.json" >/dev/null 2>&1 || return 1
+  jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
+}
+expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+expect_fail "smoke-openshift: a cluster that is not OpenShift is not level 2" "not OpenShift" \
+  so_run "$SO/not-openshift.log" SMOKE_PLATFORM_OUT="$SO/p2.json" STUB_PLATFORM=kubernetes
+smoke_openshift_failed_still_records() {
+  if so_run "$SO/failed.log" SMOKE_PLATFORM_OUT="$SO/p3.json" STUB_SMOKE_EXIT=1 >/dev/null 2>&1; then return 1; fi
+  jq -e '.platform == "openshift"' "$SO/p3.json" >/dev/null
+}
+expect_pass "smoke-openshift: a failed test fails, and the platform is still written for its record" smoke_openshift_failed_still_records
 # ------------------------------------------------- re-scan and automatic fix
 RS="$FIX/rescan"
 RT="$TMP/rescan"
@@ -1530,6 +1766,74 @@ expect_pass "report-test: a pass and no issue: does nothing" \
   bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
 expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
   env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
+# Level 2's daily re-test keeps its own issue per image: kind and OpenShift
+# can fail apart.
+report_openshift() {
+  : >"$RT/gh.log"
+  GH_LOG="$RT/gh.log" STUB_OPEN_ISSUE="" PATH="$RT/bin:$PATH" \
+    scripts/report-test.sh example v1.2.3-4 failed "$RT/test.log" openshift >/dev/null 2>&1 || return 1
+  grep -q '^issue create --title Published example fails on OpenShift ' "$RT/gh.log"
+}
+expect_pass "report-test: an OpenShift failure gets its own issue, titled for OpenShift" report_openshift
+expect_fail "report-test: an unknown platform is refused" "platform" \
+  env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 failed "$RT/test.log" kind
+
+# bats.sh's TAP conversion: a skipped case is shown, and never a pass.
+tap_is() { # <tap> <expected lines>
+  local got
+  got=$(printf '%b' "$1" | FILE=--tap-lines scripts/bats.sh --tap-lines)
+  [ "$got" = "$(printf '%b' "$2")" ] || {
+    echo "got: $got"
+    return 1
+  }
+}
+expect_pass "bats: a passed case is ok, a failed one FAIL" tap_is 'ok 1 a # in 5 ms\nnot ok 2 b\n' 'ok   - a\nFAIL - b'
+expect_pass "bats: a skipped case is skip, with its reason, never ok" tap_is 'ok 3 c # skip not OpenShift\n' 'skip - c (not OpenShift)'
+
+# The OpenShift runner's RBAC (deploy/openshift-runner/rbac.yaml), applied by
+# the cluster's owners: least privilege, every rule explained.
+runner_rbac() { # <file>
+  local f=$1 json bad=0
+  json=$("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -o=json -I=0 '.' <"$f" | jq -s .) || {
+    echo "$f: not YAML"
+    return 1
+  }
+  if jq -e '[.[] | select(.rules) | .rules[] | (.apiGroups + .resources + .verbs)[] | select(. == "*")] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: a wildcard"
+    bad=1
+  fi
+  if jq -e '[.[] | select(.rules) | .rules[] | .verbs[] | select(. == "escalate" or . == "bind" or . == "impersonate")] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: escalate, bind or impersonate"
+    bad=1
+  fi
+  if jq -e '[.[] | select(.roleRef.name == "cluster-admin" or .roleRef.name == "admin" or .roleRef.name == "edit")] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: bound to a built-in all-powerful role"
+    bad=1
+  fi
+  if jq -e '[.[] | select(.rules) | .rules[] | select(.resources | index("secrets"))] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: a right over secrets"
+    bad=1
+  fi
+  if jq -e '[.[] | select(.kind == "ClusterRole") | .rules[] | select((.resources | any(test("^pods"))) and (.verbs - ["get", "list", "watch"] | length > 0))] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: more than reading pods across the cluster"
+    bad=1
+  fi
+  if jq -e '[.[] | select(.rules) | .rules[] | select(.resources | any(test("webhookconfigurations$"))) | select(.verbs != ["list"])] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: more than listing webhooks"
+    bad=1
+  fi
+  # Every rule says why: a comment line right above it.
+  if awk '/^  - apiGroups:/ && prev !~ /^  #/ { print FILENAME ":" FNR ": a rule without a comment above it"; bad = 1 } { prev = $0 } END { exit !bad }' "$f"; then
+    bad=1
+  fi
+  return $bad
+}
+expect_pass "openshift-runner RBAC: least privilege, every rule explained" runner_rbac deploy/openshift-runner/rbac.yaml
+expect_fail "openshift-runner RBAC: a wildcard is rejected" "a wildcard" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: escalate or bind is rejected" "escalate, bind" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a binding to cluster-admin is rejected" "built-in all-powerful" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a right over secrets is rejected" "secrets" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a rule without a reason is rejected" "without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.
@@ -1621,6 +1925,10 @@ mkdir -p "$FT/bin"
 cat >"$FT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
+  'auth can-i create '*)
+    echo no
+    exit 1
+    ;;
   *'type=="Ready"'*) printf True ;;
   *endpointslices*) printf '192.0.2.10\n' ;;
   *initContainerStatuses*) printf 0 ;;

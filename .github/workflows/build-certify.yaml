@@ -80,6 +80,7 @@ jobs:
       staging_repository: ${{ steps.plan.outputs.staging_repository }}
       staging_visibility: ${{ steps.plan.outputs.staging_visibility }}
       evidence: ${{ steps.evidence.outputs.name }}
+      previous: ${{ steps.previous.outputs.image }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -362,15 +363,22 @@ jobs:
   openshift:
     name: on OpenShift
     needs: build
-    if: ${{ needs.build.outputs.redhat == 'true' }}
+    # Never for a pull request: a self-hosted runner must not run a pull
+    # request's code, and images.yaml calls this workflow on pull requests
+    # (a called workflow sees its caller's event). tests/run.sh checks this.
+    if: ${{ inputs.publish && needs.build.outputs.redhat == 'true' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
-    timeout-minutes: 20
-    # Every run tests in the same namespace, so one at a time.
+    timeout-minutes: 60
+    # One cluster: every job on it, in every workflow, one at a time. The
+    # sweep and the before/after listing of the cluster depend on it.
     concurrency:
       group: openshift-smoke
       cancel-in-progress: false
     permissions:
       contents: read
+    outputs:
+      evidence: ${{ steps.names.outputs.evidence }}
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
@@ -378,19 +386,70 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Names
+        id: names
+        run: |
+          {
+            echo "evidence=openshift-$(basename "$IMAGE_DIR")"
+            echo "record=record-$(basename "$IMAGE_DIR")-openshift"
+            echo "at=$(date +%s)"
+          } >> "$GITHUB_OUTPUT"
+
+      # Level 2: the staged digest, on OpenShift, under restricted-v2: the
+      # smoke test, the functional test and its re-run, the mutation check and
+      # the upgrade test, in a fresh project; nothing may be left behind.
       - name: Smoke test on OpenShift
+        id: level2
         env:
           REF: ${{ needs.build.outputs.ref }}
-        run: make smoke-openshift REF="$REF" IMAGE_DIR="$IMAGE_DIR"
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/openshift"
+          ENGINE=docker SMOKE_PREVIOUS_IMAGE="$PREVIOUS" SMOKE_PLATFORM_OUT="$RUNNER_TEMP/openshift/platform.json" \
+            scripts/smoke-openshift.sh "$REF" "$IMAGE_DIR" 2>&1 | tee "$RUNNER_TEMP/openshift/smoke.txt"
+
+      # Into the test history next to the kind run (T.2 step 6), pass or fail.
+      - name: Record the run
+        if: ${{ !cancelled() }}
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+          TAG: ${{ needs.build.outputs.tag }}
+          OUTCOME: ${{ steps.level2.outcome }}
+          STARTED: ${{ steps.names.outputs.at }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-openshift
+        run: |
+          exit_status=1
+          [ "$OUTCOME" != success ] || exit_status=0
+          RECORD_TRIGGER=publish RECORD_REF="$REF" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" RECORD_COMMIT="$GITHUB_SHA" \
+            RECORD_STARTED="$STARTED" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" \
+            scripts/test-record.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
+
+      - name: Keep the record for the record job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.names.outputs.record }}
+          path: ${{ runner.temp }}/records
+          retention-days: 7
+
+      # The log and the platform, for the signed result the redhat job makes.
+      - name: Keep the evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.names.outputs.evidence }}
+          path: ${{ runner.temp }}/openshift
+          retention-days: 14
 
       - name: Summary (OpenShift)
         env:
           REF: ${{ needs.build.outputs.ref }}
         run: |
           {
-            echo "### $IMAGE_DIR passed the smoke test on OpenShift"
+            echo "### $IMAGE_DIR passed level 2 on OpenShift $(jq -r '."openshift-version"' "$RUNNER_TEMP/openshift/platform.json")"
             echo
-            echo "Admitted under \`restricted-v2\`, became Ready and served: \`$REF\`"
+            echo "Every pod admitted under \`restricted-v2\`; smoke, functional and mutation checks passed; nothing left on the cluster: \`$REF\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Not reached unless the image passed on OpenShift: a failed or skipped
@@ -404,6 +463,9 @@ jobs:
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -425,6 +487,24 @@ jobs:
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # What level 2 tested, signed and attached to the staged image next to
+      # the kind result (ADR-010 layer 8): its platform says OpenShift and the
+      # version. The openshift job holds no signing identity; this job does.
+      - name: Evidence from OpenShift
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.openshift.outputs.evidence }}
+          path: .ctx-openshift
+
+      - name: Attest the OpenShift test result (staged image)
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cp ".ctx/$(basename "$IMAGE_DIR")/evidence/test-image.txt" .ctx-openshift/
+          scripts/test-result.sh "$IMAGE_DIR" .ctx-openshift "$RUN_URL"
+          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
 
       # ---------------------------------------------- stage 2: Red Hat
       # Outward-facing: submits for certification, and for a Red Hat-hosted
@@ -523,6 +603,7 @@ jobs:
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
           cosign attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
           cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
+          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
 
       - name: Attest build provenance (Red Hat image)
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}

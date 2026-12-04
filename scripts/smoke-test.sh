@@ -45,7 +45,19 @@
 # SMOKE_NAMESPACE    run in this existing namespace instead of a new one. It is
 #                    not created, labelled or deleted; it is emptied before and
 #                    after the test. Extras must then be namespaced.
-# SMOKE_REQUIRE_SCC  fail unless OpenShift admitted the pod under this SCC
+# SMOKE_PROJECT_REQUEST  1: make the fresh namespace with an OpenShift
+#                    ProjectRequest, so the runner is admin of that project
+#                    only, and delete it as a project (smoke-openshift.sh)
+# SMOKE_REQUIRE_SCC  fail unless OpenShift admitted every pod in the namespace
+#                    under this SCC
+# SMOKE_LEFTOVERS    the cluster is listed before the run and after its
+#                    cleanup; a cluster-scoped object that is new and not in
+#                    scripts/leftovers-allowed.txt fails the run (fail, the
+#                    default: the cluster outlives the run) or is only
+#                    reported (report: smoke-kind.sh, whose cluster is deleted
+#                    next). With fail, what earlier runs left is swept first
+#                    (scripts/smoke-sweep.sh).
+# SMOKE_LEFTOVER_TIMEOUT  seconds to wait for deletions to finish (default 180)
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -207,8 +219,25 @@ command -v kubectl >/dev/null || {
   echo "smoke-test: kubectl is required" >&2
   exit 1
 }
+RUN_ID=smoke-$NAME-$(date +%s)
 FIXED_NS=${SMOKE_NAMESPACE:-}
-NS=${FIXED_NS:-smoke-$NAME-$(date +%s)}
+NS=${FIXED_NS:-$RUN_ID}
+# Carried by the run's namespace from the start, and by every cluster-scoped
+# object the run created, before cleanup: what a crashed run leaves is found
+# again by scripts/smoke-sweep.sh.
+RUN_LABEL=stakater.com/smoke-run
+LEFTOVERS=${SMOKE_LEFTOVERS:-fail}
+case "$LEFTOVERS" in
+  fail) LEFTOVER_TIMEOUT=${SMOKE_LEFTOVER_TIMEOUT:-180} ;;
+  report) LEFTOVER_TIMEOUT=${SMOKE_LEFTOVER_TIMEOUT:-60} ;;
+  *)
+    echo "smoke-test: SMOKE_LEFTOVERS must be fail or report, not '$LEFTOVERS'" >&2
+    exit 1
+    ;;
+esac
+ALLOWED=${SMOKE_LEFTOVERS_ALLOWED:-$(dirname "$0")/leftovers-allowed.txt}
+STATE=$(mktemp -d)
+checking="" cluster_kinds="" # set once the cluster was listed before the run
 EXTRAS=$(mktemp -d)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # Where the image's pinned upstream source is, if the build left it there. A
@@ -233,7 +262,87 @@ empty_namespace() { # <wait: true|false>
     kubectl -n "$NS" delete "$cm" --ignore-not-found >/dev/null 2>&1 || true
   done
 }
+# Every cluster-scoped object of the kinds this identity can list, by kind and
+# name, sorted, without those scripts/leftovers-allowed.txt lets stay.
+snapshot() {
+  local out patterns="$STATE/allowed"
+  out=$(kubectl get "$cluster_kinds" -o name 2>&1) || {
+    printf '%s\n' "$out" >&2
+    return 1
+  }
+  sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$ALLOWED" >"$patterns"
+  if [ -s "$patterns" ]; then
+    printf '%s\n' "$out" | { grep -v '^$' || true; } | { grep -vEf "$patterns" || true; } | sort
+  else
+    printf '%s\n' "$out" | { grep -v '^$' || true; } | sort
+  fi
+}
+# Before the run: sweep what earlier runs left, then list the cluster. An
+# identity that can create no cluster-scoped object cannot leave one, and
+# nothing it starts can either (RBAC lets it grant only what it holds).
+leftover_setup() {
+  local k ans creatable=0 kinds
+  for k in namespaces projectrequests.project.openshift.io customresourcedefinitions.apiextensions.k8s.io \
+    clusterroles.rbac.authorization.k8s.io clusterrolebindings.rbac.authorization.k8s.io \
+    validatingwebhookconfigurations.admissionregistration.k8s.io mutatingwebhookconfigurations.admissionregistration.k8s.io \
+    apiservices.apiregistration.k8s.io; do
+    ans=$(kubectl auth can-i create "$k" 2>/dev/null || true)
+    case "$ans" in
+      yes) creatable=1 ;;
+      no) ;;
+      *) fail "could not ask the cluster whether this identity may create $k" ;;
+    esac
+  done
+  if [ "$creatable" = 0 ]; then
+    echo "ok   - this identity can create no cluster-scoped object (kubectl auth can-i), so this run cannot leave one behind"
+    return 0
+  fi
+  kinds=$(cluster_listable_kinds) || fail "could not find which cluster-scoped kinds this identity can list"
+  [ -n "$kinds" ] || fail "this identity can create cluster-scoped objects but list none, so what the run leaves behind cannot be checked"
+  if [ "$LEFTOVERS" = fail ]; then
+    "$(dirname "$0")/smoke-sweep.sh" || fail "could not sweep what earlier runs left on this cluster"
+  fi
+  cluster_kinds=$(printf '%s\n' "$kinds" | paste -sd, -)
+  snapshot >"$STATE/before" || fail "could not list the cluster-scoped objects before the run"
+  checking=1
+  echo "ok   - listed the cluster before the run: $(grep -c . "$STATE/before" || true) cluster-scoped objects of $(printf '%s\n' "$kinds" | grep -c .) kinds, to compare after it"
+}
+# Before cleanup: label what appeared during the run with the run, so a sweep
+# finds it even if this cleanup is cut short.
+mark_new() {
+  [ -n "$checking" ] || return 0
+  snapshot >"$STATE/during" 2>/dev/null || return 0
+  comm -13 "$STATE/before" "$STATE/during" | while read -r obj; do
+    kubectl label "$obj" "$RUN_LABEL=$RUN_ID" --overwrite >/dev/null 2>&1 || true
+  done
+}
+# After cleanup: the cluster must be as the run found it. Deletion takes a
+# moment (a namespace, a volume), so wait for it.
+check_leftovers() {
+  [ -n "$checking" ] || return 0
+  local deadline left=""
+  deadline=$(($(date +%s) + LEFTOVER_TIMEOUT))
+  while :; do
+    snapshot >"$STATE/after" || {
+      echo "FAIL - could not list the cluster-scoped objects after the run, so what it left behind is unknown" >&2
+      return 1
+    }
+    left=$(comm -13 "$STATE/before" "$STATE/after" | paste -sd' ' -)
+    [ -n "$left" ] && [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 3
+  done
+  if [ -z "$left" ]; then
+    echo "ok   - every cluster-scoped object this run created is gone: the cluster is as the run found it"
+  elif [ "$LEFTOVERS" = report ]; then
+    echo "note - cluster-scoped objects this run created are still there after its cleanup; on a long-lived cluster this run would fail: $left"
+  else
+    echo "FAIL - cluster-scoped objects this run created are still there after its cleanup: $left. The cluster outlives the run: the image's smoke/cleanup.sh or its test's teardown must delete them, or scripts/leftovers-allowed.txt must say why they may stay" >&2
+    return 1
+  fi
+}
 cleanup() {
+  local rc=$?
+  mark_new
   # What the image's own deploy script created outside the namespace.
   if [ -x "$CLEANUP" ]; then
     test_env "$CLEANUP" >/dev/null 2>&1 || true
@@ -244,10 +353,15 @@ cleanup() {
   fi
   if [ -n "$FIXED_NS" ]; then
     empty_namespace false
+  elif [ "${SMOKE_PROJECT_REQUEST:-}" = 1 ]; then
+    kubectl delete projects.project.openshift.io "$NS" --wait=false >/dev/null 2>&1 || true
   else
     kubectl delete namespace "$NS" --wait=false >/dev/null 2>&1 || true
   fi
   rm -rf "$EXTRAS"
+  check_leftovers || rc=1
+  rm -rf "$STATE"
+  exit "$rc"
 }
 trap cleanup EXIT
 
@@ -271,15 +385,41 @@ fail() {
   exit 1
 }
 
+# SCC (OpenShift): the annotation openshift.io/scc on every pod in the
+# namespace names the SCC that admitted it. A pod that slipped in under a
+# looser one has not proven anything.
+require_scc() {
+  [ -n "${SMOKE_REQUIRE_SCC:-}" ] || return 0
+  local pods bad
+  pods=$(kubectl -n "$NS" get pods -o json) || fail "could not read the pods to check their SCC"
+  [ "$(jq '.items | length' <<<"$pods")" -gt 0 ] || fail "no pod in the namespace to check the SCC of"
+  bad=$(jq -r --arg scc "$SMOKE_REQUIRE_SCC" '.items[]
+    | select((.metadata.annotations["openshift.io/scc"] // "") != $scc)
+    | "\(.metadata.name) under \(.metadata.annotations["openshift.io/scc"] // "none")"' <<<"$pods" | paste -sd, -)
+  [ -z "$bad" ] || fail "admitted under another SCC than $SMOKE_REQUIRE_SCC: $bad"
+  echo "ok   - every pod in the namespace was admitted under the $SMOKE_REQUIRE_SCC SCC"
+}
+
+leftover_setup
+
 if [ -n "$FIXED_NS" ]; then
   # Whoever created it set its pod security; on OpenShift the SCC check below
   # is what proves the restriction.
   empty_namespace true
   echo "ok   - using namespace $NS, emptied first (not created or deleted by this test)"
 else
-  kubectl create namespace "$NS" >/dev/null
-  kubectl label namespace "$NS" --overwrite \
-    pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest >/dev/null
+  if [ "${SMOKE_PROJECT_REQUEST:-}" = 1 ]; then
+    # OpenShift's own self-service: the requester becomes admin of this
+    # project, and of no other namespace.
+    jq -n --arg ns "$NS" '{ apiVersion: "project.openshift.io/v1", kind: "ProjectRequest", metadata: { name: $ns } }' |
+      kubectl create -f - >/dev/null || fail "could not request the project $NS"
+  else
+    kubectl create namespace "$NS" >/dev/null || fail "could not create the namespace $NS"
+  fi
+  # podSecurityLabelSync=false: on OpenShift, keep these labels as set.
+  kubectl label namespace "$NS" --overwrite "$RUN_LABEL=$RUN_ID" \
+    pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest \
+    security.openshift.io/scc.podSecurityLabelSync=false >/dev/null || fail "could not label the namespace $NS"
   # A new namespace gets its default service account a moment later, and a pod
   # created before that is refused ("serviceaccount default not found": seen in
   # CI on 2026-11-29). Wait for it, so that refusal is never mistaken for one
@@ -331,6 +471,7 @@ if [ "$custom" = true ]; then
   echo "--- deploy: $DEPLOY"
   test_env "$DEPLOY" || fail "$DEPLOY failed: the image could not be deployed and brought up"
   echo "ok   - deployed and up, by its own deploy script"
+  require_scc
 else
   if ! out=$(render | kubectl -n "$NS" apply -f - 2>&1); then
     printf '%s\n' "$out" >&2
@@ -338,13 +479,7 @@ else
   fi
   echo "ok   - pod admitted under restricted pod security"
 
-  # On OpenShift the SCC that admitted the pod is recorded on it. A pod that
-  # slipped in under a looser one has not proven anything.
-  if [ -n "${SMOKE_REQUIRE_SCC:-}" ]; then
-    scc=$(kubectl -n "$NS" get pod smoke -o jsonpath='{.metadata.annotations.openshift\.io/scc}' 2>/dev/null || true)
-    [ "$scc" = "$SMOKE_REQUIRE_SCC" ] || fail "the pod was admitted under SCC '${scc:-none}', not $SMOKE_REQUIRE_SCC"
-    echo "ok   - admitted under the $scc SCC"
-  fi
+  require_scc
 
   # Poll, so a container that exits is reported at once and not after the timeout.
   deadline=$(($(date +%s) + TIMEOUT))

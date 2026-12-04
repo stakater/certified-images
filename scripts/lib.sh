@@ -30,3 +30,45 @@ crane() {
   "$ENGINE" run --rm ${TOOL_NETWORK:+--network "$TOOL_NETWORK"} ${mounts[@]+"${mounts[@]}"} \
     "$CRANE_IMAGE" ${REGISTRY_INSECURE:+--insecure} "$@"
 }
+
+# pinned_kubectl <dir>: put kubectl from KUBECTL_IMAGE (tools.env) into <dir>,
+# for a machine that has none (the OpenShift runner) or whose own is not the
+# pinned one.
+pinned_kubectl() {
+  local cid
+  cid=$("$ENGINE" create "$KUBECTL_IMAGE") || return 1
+  "$ENGINE" cp "$cid:/bin/kubectl" "$1/kubectl" >/dev/null || {
+    "$ENGINE" rm "$cid" >/dev/null 2>&1
+    return 1
+  }
+  "$ENGINE" rm "$cid" >/dev/null 2>&1 || true
+  chmod +x "$1/kubectl"
+}
+
+# cluster_listable_kinds: the cluster-scoped kinds (kubectl api-resources
+# names) the current identity may list, one per line, from its own RBAC rules
+# (kubectl auth can-i --list). Fails if either cannot be read. Used to list
+# the whole cluster before and after a smoke test run (scripts/smoke-test.sh)
+# and to sweep what runs left (scripts/smoke-sweep.sh).
+cluster_listable_kinds() {
+  local rules kinds kind
+  rules=$(kubectl auth can-i --list 2>/dev/null) || return 1
+  kinds=$(kubectl api-resources --namespaced=false --verbs=list -o name 2>/dev/null) || return 1
+  for kind in $kinds; do
+    awk -v kind="$kind" '
+      BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
+      NR == 1 { next }
+      {
+        # Resources  Non-Resource URLs  Resource Names  Verbs: the last two
+        # are [..] lists; a rule limited to named objects lists no kind.
+        n = split($0, part, "[")
+        verbs = part[n]; names = part[n - 1]
+        if (names !~ /^\][[:space:]]*$/) next
+        if (verbs !~ /(^|[[:space:]])(list|\*)[][[:space:]]/) next
+        r = $1
+        if (r == kind || r == "*" || r == "*.*" || (group != "" && r == "*." group)) { found = 1; exit }
+      }
+      END { if (found) print kind }
+    ' <<<"$rules"
+  done
+}

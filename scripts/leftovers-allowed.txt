@@ -1,0 +1,12 @@
+# Cluster-scoped objects a smoke test run may find new after its cleanup, and
+# why. scripts/smoke-test.sh lists the whole cluster before and after each
+# run; anything new that no line here matches fails the run (SMOKE_LEFTOVERS).
+#
+# One extended regular expression per line, matched against kubectl's
+# "-o name" form (kind.group/name), then "# " and the reason. Reviewed like
+# code: a line here is a hole in the guarantee that the long-lived OpenShift
+# cluster is left as it was found (docs/planning/p2b-level2-openshift.md).
+# tests/run.sh fails a line without a reason.
+^node/  # nodes join and leave with the cluster's own scaling, not with a test
+^csinode\.storage\.k8s\.io/  # one per node, follows the node
+^certificatesigningrequest\.certificates\.k8s\.io/  # kubelets renew their certificates on their own schedule

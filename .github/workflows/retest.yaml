@@ -22,6 +22,10 @@ on:
         description: Image name to test (leave empty for all)
         required: false
         type: string
+      openshift-namespace:
+        description: Level 2 in this existing namespace instead of a fresh project per image (SMOKE_NAMESPACE)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -146,10 +150,119 @@ jobs:
           echo "::error title=Published image fails its tests::$IMAGE_DIR $TAG. See its issue."
           exit 1
 
+  # Level 2, daily: the newest published release of every image, on the
+  # OpenShift cluster dedicated to the factory's tests, one image after
+  # another (story P.2b). Records with trigger retest go into the test history
+  # next to the kind runs. The job holds no write token: the report-openshift
+  # job below keeps the issues.
+  openshift:
+    name: on OpenShift
+    needs: list
+    if: ${{ needs.list.outputs.dirs != '[]' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
+    runs-on: [self-hosted, openshift-smoke]
+    timeout-minutes: 300
+    concurrency:
+      group: openshift-smoke
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      DIRS: ${{ needs.list.outputs.dirs }}
+      SMOKE_NAMESPACE: ${{ inputs.openshift-namespace }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Test the newest published release of each image on OpenShift
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-openshift
+        run: |
+          status=0
+          mkdir -p "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
+          for dir in $(jq -r '.[]' <<<"$DIRS"); do
+            name=$(basename "$dir")
+            out="$RUNNER_TEMP/openshift/$name"
+            started=$(date +%s)
+            if ! ENGINE=docker RETEST_PLATFORM=openshift scripts/retest-image.sh "$dir" "$out" >"$out.env"; then
+              echo "::error title=Not re-tested on OpenShift::$dir could not be looked up or pulled"
+              status=1
+              continue
+            fi
+            grep -qx 'published=true' "$out.env" || continue
+            ref=$(sed -n 's/^ref=//p' "$out.env")
+            exit_status=1
+            ! grep -qx 'result=passed' "$out.env" || exit_status=0
+            RECORD_TRIGGER=retest RECORD_REF="${ref%:*}@$(sed -n 's/^digest=//p' "$out.env")" \
+              RECORD_TAG="$(sed -n 's/^tag=//p' "$out.env")" RECORD_URL="$RUN_URL" RECORD_COMMIT="$GITHUB_SHA" \
+              RECORD_STARTED="$started" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" \
+              scripts/test-record.sh "$dir" "$out" "$RUNNER_TEMP/records"
+            echo "$name: $(sed -n 's/^result=//p' "$out.env") on OpenShift"
+          done
+          exit "$status"
+
+      - name: Keep the records for the record job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: record-openshift
+          path: ${{ runner.temp }}/records
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keep the results for the report job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: retest-openshift
+          path: ${{ runner.temp }}/openshift
+          retention-days: 7
+
+  # One issue per image whose published release fails on OpenShift, apart
+  # from its kind issue. A GitHub-hosted job: the token that writes issues
+  # never reaches the self-hosted runner.
+  report-openshift:
+    needs: [list, openshift]
+    if: ${{ !cancelled() && needs.list.outputs.dirs != '[]' && needs.openshift.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # one issue per image that fails on OpenShift
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: retest-openshift
+          path: ${{ runner.temp }}/openshift
+      - name: Report (one issue per image that fails on OpenShift)
+        run: |
+          failed=""
+          for env in "$RUNNER_TEMP"/openshift/*.env; do
+            grep -qx 'published=true' "$env" || continue
+            name=$(basename "$env" .env)
+            result=$(sed -n 's/^result=//p' "$env")
+            scripts/report-test.sh "$name" "$(sed -n 's/^tag=//p' "$env")" "$result" "$RUNNER_TEMP/openshift/$name/test.log" openshift
+            [ "$result" = passed ] || failed="$failed $name"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error title=Published images fail on OpenShift::$failed. See their issues."
+            exit 1
+          fi
+
   # Adds every test's record to the history branch. The one job that may
   # write: it runs no image and no test, and pushes only to test-history.
   record:
-    needs: [list, test]
+    needs: [list, test, openshift]
     if: ${{ always() && needs.list.outputs.dirs != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
