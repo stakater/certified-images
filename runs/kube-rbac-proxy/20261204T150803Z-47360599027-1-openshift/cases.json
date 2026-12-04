@@ -1,0 +1,10 @@
+[
+  {
+    "result": "failed",
+    "name": "smoke: could not ask the cluster whether this identity may create namespaces"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: could not read the platform (the runner needs get on nodes and clusterversions.config.openshift.io, deploy/openshift-runner/)"
+  }
+]
