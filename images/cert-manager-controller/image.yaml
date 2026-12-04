@@ -50,6 +50,18 @@ deviations:
       - golang.org/x/text v0.42.0 -> v0.43.0
       - golang.org/x/tools v0.49.0 -> v0.51.0
     upstreamPR: none needed; cert-manager release-1.21 already has golang.org/x/net v0.62.0 (checked 2026-12-04), not yet released
+  - patch: patches/0002-bump-go-jose.patch
+    reason: >-
+      A fixable HIGH vulnerability in github.com/go-jose/go-jose/v4 v4.1.4,
+      found by the CVE gate (2026-12-04). A dependency-only patch to
+      cmd/controller/go.mod raises it to v4.1.6; nothing else moves. Only the
+      controller module requires go-jose (cainjector and webhook do not).
+      Upstream's release-1.21 branch already carries v4.1.6: drop this at
+      v1.21.4.
+    fixes: [CVE-2026-116587, GHSA-mgcc-cww5-fp2q]
+    bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+    upstreamPR: none needed; cert-manager release-1.21 already has go-jose/v4 v4.1.6 (checked 2026-12-04), not yet released
 
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
