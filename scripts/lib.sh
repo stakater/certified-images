@@ -34,15 +34,18 @@ crane() {
 # pinned_kubectl <dir>: put kubectl from KUBECTL_IMAGE (tools.env) into <dir>,
 # for a machine that has none (the OpenShift runner) or whose own is not the
 # pinned one.
-pinned_kubectl() {
+pinned_kubectl() { pinned_binary "$KUBECTL_IMAGE" /bin/kubectl "$1"; }
+# pinned_helm <dir>: the same for helm, from HELM_IMAGE (tools.env).
+pinned_helm() { pinned_binary "$HELM_IMAGE" /usr/bin/helm "$1"; }
+pinned_binary() { # <image> <path in it> <dir>
   local cid
-  cid=$("$ENGINE" create "$KUBECTL_IMAGE") || return 1
-  "$ENGINE" cp "$cid:/bin/kubectl" "$1/kubectl" >/dev/null || {
+  cid=$("$ENGINE" create "$1") || return 1
+  "$ENGINE" cp "$cid:$2" "$3/$(basename "$2")" >/dev/null || {
     "$ENGINE" rm "$cid" >/dev/null 2>&1
     return 1
   }
   "$ENGINE" rm "$cid" >/dev/null 2>&1 || true
-  chmod +x "$1/kubectl"
+  chmod +x "$3/$(basename "$2")"
 }
 
 # cluster_listable_kinds: the cluster-scoped kinds (kubectl api-resources

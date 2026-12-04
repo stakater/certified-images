@@ -1757,6 +1757,7 @@ smoke_openshift_contract() {
   local log="$SO/run.log"
   so_run "$log" >/dev/null 2>&1 || return 1
   grep -q "^create $KUBECTL_IMAGE" "$log" &&
+    grep -q "^create $HELM_IMAGE" "$log" &&
     grep -q '^args=registry.example/img@sha256:abc tests/fixtures/image-good$' "$log" &&
     grep -q '^SMOKE_NAMESPACE=\[\]$' "$log" &&
     grep -q '^SMOKE_PROJECT_REQUEST=\[1\]$' "$log" &&
@@ -1766,7 +1767,8 @@ smoke_openshift_contract() {
     ! grep -q "^kubectl=$" "$log"
 }
 KUBECTL_IMAGE=$(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-)
-expect_pass "smoke-openshift: kubectl from the pinned image, a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
+HELM_IMAGE=$(grep '^HELM_IMAGE=' tools.env | cut -d= -f2-)
+expect_pass "smoke-openshift: kubectl and helm from the pinned images,a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
 smoke_openshift_fixed() {
   so_run "$SO/fixed.log" SMOKE_NAMESPACE=certified-images-smoke >/dev/null 2>&1 || return 1
   grep -q '^SMOKE_NAMESPACE=\[certified-images-smoke\]$' "$SO/fixed.log" &&
