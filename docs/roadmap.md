@@ -348,6 +348,16 @@ images we publish without anyone copying digests by hand.*
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
 
+**Story L.1 — Rust as an image's main language, starting with Vector** 👍 *(approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
+*As the SCO team, I want Vector built from source by the factory, so that the
+collector of SCO's audit logs is hardened, scanned and proven like every
+other image.*
+- **Done:** a spike shows Vector builds offline from its pinned commit with
+  typed prefetch only; `images/vector` is published with a functional test
+  of SCO's pipeline shape, an upgrade test of its disk buffer, and a CVE gate
+  that sees its crates; ADR-003 revised for Rust as a main language.
+- **Licence:** MPL-2.0, signed off by the owner's decision to build it.
+
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
