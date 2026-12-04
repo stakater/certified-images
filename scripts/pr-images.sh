@@ -5,9 +5,11 @@
 #
 # Only what the change can affect:
 #   - a file under images/<name>/ (any file, tests included): that image; every
-#     image whose own files name it (images/<name>/, ghcr.io/stakater/ubi/<name>,
-#     or the tools.env variable pinned to it), repeated until nothing is added;
-#     and every stack that lists any of those images;
+#     image whose own files read its directory (images/<name>/), repeated until
+#     nothing is added; and every stack that lists any of those images. An image
+#     that only uses our published build of it (pinned in tools.env) is not
+#     listed: a source change does not change what its test runs, and a
+#     tools.env bump tests everything;
 #   - a file under stacks/<name>/: that stack and the images it lists;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
 #   - anything else (scripts/, tools.env, Makefile, workflows, tests/, ...):
@@ -67,17 +69,12 @@ if [ "$everything" = 1 ]; then
   exit 0
 fi
 
-# Images whose own files name an image already in the set, until none is added.
-tools=$(git show "$HEAD:tools.env" 2>/dev/null || true)
+# Images whose own files read the directory of one already in the set, until none is added.
 images=$(sort -u <<<"$images")
 while [ -n "$images" ]; do
   pattern=''
   while IFS= read -r dir; do
-    name=${dir#images/}
-    pattern+="|images/$name/|ghcr\\.io/stakater/ubi/$name([^a-z0-9-]|\$)"
-    while IFS= read -r var; do
-      [ -z "$var" ] || pattern+="|(^|[^A-Z0-9_])$var([^A-Z0-9_]|\$)"
-    done < <(sed -nE "s|^([A-Z0-9_]+)=ghcr\\.io/stakater/ubi/${name}[:@].*|\\1|p" <<<"$tools")
+    [ -z "$dir" ] || pattern+="|$dir/"
   done <<<"$images"
   more=$({ git grep -l -E "${pattern#|}" "$HEAD" -- images/ || true; } | sed -E 's|^[^:]*:images/([^/]+)/.*|images/\1|' | sort -u |
     comm -23 - <(printf '%s\n' "$images"))
