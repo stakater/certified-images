@@ -1514,7 +1514,8 @@ case "$*" in
     exit
     ;;
   'auth can-i --list'*) printf '%b\n' "${STUB_CANLIST:-Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]}" ;;
-  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\n' ;;
+  # OpenShift's projectrequests says it may be listed; the answer is a Status.
+  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\n' ;;
   'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
   *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
@@ -1530,6 +1531,7 @@ case "$*" in
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
   *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
+  *' apply -f /'*) cat "${@: -1}"* >>"$KLOG" ;; # the extra manifests, a directory
 esac
 exit 0
 STUB
@@ -1559,6 +1561,30 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# An extra manifest (a stub dependency) runs as the test's UID, never a fixed
+# one: OpenShift's restricted-v2 rejects a UID outside the namespace's range,
+# so there the line is dropped and the cluster assigns it.
+mkdir -p "$FN/image-extras/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-extras/"
+printf 'kind: ConfigMap\nmetadata:\n  namespace: __NAMESPACE__\nrunAsUser: __RUN_AS_USER__\nrunAsGroup: 0\n' >"$FN/image-extras/smoke/stub.yaml"
+extras_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 SMOKE_NAMESPACE=fixed "$@" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras" >/dev/null 2>&1
+}
+extras_uid() {
+  extras_smoke "$FN/extras-uid.log" SMOKE_RUN_AS_USER=1000680000 || return 1
+  grep -qx 'runAsUser: 1000680000' "$FN/extras-uid.log" && grep -qx '  namespace: fixed' "$FN/extras-uid.log"
+}
+expect_pass "smoke-test: __RUN_AS_USER__ in an extra manifest is the test's UID" extras_uid
+extras_no_uid() {
+  extras_smoke "$FN/extras-nouid.log" SMOKE_RUN_AS_USER= || return 1
+  grep -qx 'runAsGroup: 0' "$FN/extras-nouid.log" && ! grep -q 'runAsUser' "$FN/extras-nouid.log"
+}
+expect_pass "smoke-test: where the cluster assigns the UID, the extra manifest's runAsUser line is dropped" extras_no_uid
 # Fresh namespace, the default: made, labelled with the run and for
 # restricted pod security, and deleted. On OpenShift (SMOKE_PROJECT_REQUEST=1)
 # through the project API, so the runner needs no right over other namespaces.
@@ -1636,7 +1662,7 @@ cani_is() { # <rules> <expected kinds>: the kinds a rule list lets this identity
     return 1
   }
 }
-expect_pass "cluster_listable_kinds: a wildcard rule lists every kind" \
+expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status, not objects)" \
   cani_is 'R N RN V\n*.*   []   []   [*]' 'namespaces clusterroles.rbac.authorization.k8s.io nodes'
 expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
   cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
@@ -2654,6 +2680,26 @@ add_twice() {
     [ "$(cat "$f")" = "$once" ]
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
+
+# ------------------------------------------------------ functional-lib.sh
+# client_pod waits until a client of the same name from an earlier run is gone
+# before making its own: applying over a terminating pod changes nothing, and
+# exec into it fails (pushgateway's second run on OpenShift, 2026-12-04).
+FL="$TMP/functional-lib"
+mkdir -p "$FL/bin"
+cat >"$FL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FL_LOG"
+[ "$1 $2 $3" != "-n ns apply" ] || cat >/dev/null
+STUB
+chmod +x "$FL/bin/kubectl"
+client_waits_for_old() {
+  : >"$FL/log"
+  PATH="$FL/bin:$PATH" FL_LOG="$FL/log" UBI_MINIMAL_IMAGE=ubi bash -c '. scripts/functional-lib.sh && client_pod ns c ""' || return 1
+  [ "$(sed -n 1p "$FL/log")" = "-n ns delete pod c --ignore-not-found --wait=true --timeout=90s" ] &&
+    sed -n 2p "$FL/log" | grep -q '^-n ns apply -f -'
+}
+expect_pass "functional-lib: client_pod waits until an earlier client of the same name is gone, then makes its own" client_waits_for_old
 
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }

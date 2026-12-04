@@ -30,6 +30,11 @@ restart_pod() {
 # Runs under restricted pod security. Needs UBI_MINIMAL_IMAGE (tools.env).
 client_pod() {
   local ns=$1 name=$2 uid=${3:-}
+  # A client of the same name left by an earlier run may still be terminating
+  # (a test deletes it without waiting): applying over it changes nothing, it
+  # still looks Ready, and exec into it then fails. Seen on OpenShift,
+  # 2026-12-04 (pushgateway's second run). Wait until it is gone.
+  kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || return 1
   jq -n --arg name "$name" --arg image "${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}" --arg uid "$uid" '{
     apiVersion: "v1", kind: "Pod", metadata: { name: $name },
     spec: {

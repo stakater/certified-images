@@ -94,6 +94,20 @@ rules:
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]
     verbs: [get, list, watch]
+  # kube-rbac-proxy: its smoke/rbac.yaml binds the proxy's service account to
+  # system:auth-delegator, and RBAC lets the runner bind only what it holds:
+  # creating TokenReviews...
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  # kube-rbac-proxy, as above: ...and SubjectAccessReviews.
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  # kube-rbac-proxy: its smoke/rbac.yaml grants a reader get on /metrics (a
+  # non-resource URL); as above, the runner must hold it to grant it.
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
   # Every image's test: the cluster is listed before and after each run, and
   # any new cluster-scoped object fails the run (SMOKE_LEFTOVERS). These are
   # the other cluster-scoped kinds a test, a chart or the software under test
