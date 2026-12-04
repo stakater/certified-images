@@ -216,6 +216,37 @@ expect_fail "check-image: a waiver more than 30 days ahead fails rule 21" "rule 
 dir=$(waived func-both later 2026-12-20) && cp -R "$FIX/image-good/functional" "$dir/"
 expect_fail "check-image: a waiver next to a functional test fails rule 21" "rule 21:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
+# OpenShift cluster does not give says so with test.openshiftWaiver, a reason
+# and a date at most 30 days ahead. The daily OpenShift re-test then does not
+# run it, records no pass, and opens no issue for it.
+os_waived() { # <case-name> <reason> <until>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk -v reason="$2" -v until="$3" '{ print } /^  command: \["--help"\]/ {
+    print "  openshiftWaiver:"
+    if (reason != "") print "    reason: " reason
+    if (until != "") print "    until: " until }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(os_waived os-waived 'needs escalate and bind' 2026-12-20)
+expect_pass "check-image: an OpenShift waiver with a reason and a date within 30 days passes rule 25" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+os_retest() { # <image dir>: the OpenShift re-test's output must be the waiver's reason, alone
+  local got
+  got=$(RETEST_PLATFORM=openshift scripts/retest-image.sh "$1" "$TMP/os-retest-out")
+  [ "$got" = "waived=needs escalate and bind" ] || {
+    echo "got: $got"
+    return 1
+  }
+}
+expect_pass "retest-image: an OpenShift waiver is not run on OpenShift, and says why" os_retest "$dir"
+dir=$(os_waived os-no-reason '' 2026-12-20)
+expect_fail "check-image: an OpenShift waiver without a reason fails rule 25" "rule 25:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(os_waived os-expired later 2026-11-20)
+expect_fail "check-image: an OpenShift waiver whose date has passed fails rule 25" "rule 25:.*expired" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(os_waived os-too-far later 2027-03-01)
+expect_fail "check-image: an OpenShift waiver more than 30 days ahead fails rule 25" "rule 25:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
 # rule 22 (ADR-010 layer 4, copied from Hummingbird's "versions" test): the
 # image says how its binary reports its version, so the build can check it is
 # the pinned one; or says why it reports none.
@@ -1362,6 +1393,45 @@ expect_pass "changed-images: a change to an image's tests only (functional/, smo
 expect_pass "changed-images: a change to the tests and the image lists the image" \
   ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
 
+# Nor does adding or renewing a waiver (test.functionalWaiver,
+# test.openshiftWaiver): it changes what is tested, not the image (owner,
+# 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
+CW="$TMP/changed-waivers"
+mkdir -p "$CW/scripts" "$CW/images/a"
+cp scripts/changed-images.sh "$CW/scripts/" 2>/dev/null
+(
+  cd "$CW" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  printf 'name: a\ntest:\n  command: ["--help"]\n' >images/a/image.yaml
+  git add . && git commit -q -m base
+  printf 'name: a\ntest:\n  # why\n  openshiftWaiver:\n    reason: "needs bind"\n    until: 2027-01-03\n  command: ["--help"]\n' >images/a/image.yaml
+  git add . && git commit -q -m "add a waiver"
+  sed -i.bak 's/2027-01-03/2027-02-01/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "renew it"
+  sed -i.bak 's/--help/--version/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "change the start-up test"
+  sed -i.bak 's/2027-02-01/2027-02-20/' images/a/image.yaml && rm images/a/image.yaml.bak && echo x >images/a/Containerfile
+  git add . && git commit -q -m "renew, and change the Containerfile"
+) >/dev/null 2>&1
+cwaived() { # <before> <after> <expected-json>
+  local got
+  got=$(cd "$CW" && scripts/changed-images.sh "$1" "$2") || return 1
+  [ "$got" = "$3" ] || {
+    echo "expected $3, got $got"
+    return 1
+  }
+}
+expect_pass "changed-images: adding a waiver to image.yaml lists nothing" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~4)" "$(git -C "$CW" rev-parse HEAD~3)" '[]'
+expect_pass "changed-images: renewing a waiver lists nothing" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~3)" "$(git -C "$CW" rev-parse HEAD~2)" '[]'
+expect_pass "changed-images: any other image.yaml change lists the image" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~2)" "$(git -C "$CW" rev-parse HEAD~1)" '["images/a"]'
+expect_pass "changed-images: a waiver and another file changed lists the image" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~1)" "$(git -C "$CW" rev-parse HEAD)" '["images/a"]'
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -1548,7 +1618,7 @@ expect_pass "smoke-test: on OpenShift the UID is left for the cluster to assign"
 
 # ---------------------------------- smoke-test.sh on a long-lived cluster
 # Level 2 runs on an OpenShift cluster that outlives every run (story P.2b,
-# 2026-12-04: dedicated to the factory's tests). By default each run gets a
+# shared with other workloads, ADR-007 rev 5). By default each run gets a
 # fresh namespace, made with a ProjectRequest so the runner is admin of that
 # project only; SMOKE_NAMESPACE keeps #70's fixed-namespace mode. A stub
 # kubectl logs every call and plays a cluster where the pod is admitted, Ready
@@ -2053,6 +2123,17 @@ runner_rbac() { # <file>
     echo "$f: more than listing webhooks"
     bad=1
   fi
+  # The cluster is shared (ADR-007 rev 5): deleting a CRD deletes every object
+  # of its kind, in every namespace, and an update rewrites another's API.
+  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | index("customresourcedefinitions")) | select(.verbs - ["get", "list", "watch"] | length > 0)] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: writing CRDs (shared cluster)"
+    bad=1
+  fi
+  # A delete has no escalation check: only the objects the tests make, by name.
+  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | any(. == "clusterroles" or . == "clusterrolebindings")) | select((.resourceNames // []) == []) | select(.verbs | any(. == "update" or . == "patch" or . == "delete" or . == "deletecollection"))] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: changing or deleting ClusterRoles or bindings not named (resourceNames)"
+    bad=1
+  fi
   # Every rule says why: a comment line right above it.
   if awk '/^  - apiGroups:/ && prev !~ /^  #/ { print FILENAME ":" FNR ": a rule without a comment above it"; bad = 1 } { prev = $0 } END { exit !bad }' "$f"; then
     bad=1
@@ -2065,6 +2146,8 @@ expect_fail "openshift-runner RBAC: escalate or bind is rejected" "escalate, bin
 expect_fail "openshift-runner RBAC: a binding to cluster-admin is rejected" "built-in all-powerful" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a right over secrets is rejected" "secrets" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a rule without a reason is rejected" "without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: any write on CRDs is rejected (shared cluster, ADR-007 rev 5)" "writing CRDs" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: changing or deleting RBAC objects not named is rejected (ADR-007 rev 5)" "not named" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.

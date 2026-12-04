@@ -35,6 +35,11 @@ build:
 #     deployment with a read-only root filesystem mounts one, as the smoke test
 #     does.
 test:
+  # Not run on OpenShift (check-image rule 25): never a pass, and no OpenShift
+  # claim (ADR-010 rev 4).
+  openshiftWaiver:
+    reason: "vanilla-only by design: SCO uses OpenShift's Gateway API there (SA-9864 option A); Traefik v3.8 needs Gateway API v1.7.0, which OpenShift 4.21 does not serve"
+    until: 2027-01-03
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["version"]
   # How the binary reports its version; the build fails unless it names the

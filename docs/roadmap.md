@@ -140,11 +140,14 @@ promoted to Red Hat.*
   job runs the staged digest on an OpenShift cluster from a self-hosted
   runner (planning: [p2b-level2-openshift](planning/p2b-level2-openshift.md),
   ADR-007 rev 4). The runner exists and passed level 2 by hand on
-  2026-12-04 in one namespace. 2026-12-04, owner: the cluster is dedicated to
-  the factory's tests, so each run gets a fresh project and the runner a
-  scoped ClusterRole (`deploy/openshift-runner/`, to be applied by the
-  cluster's owners); nothing may be left on the cluster; the daily re-test
-  also runs there. ✅ only after the first publishing run passes it.
+  2026-12-04 in one namespace. 2026-12-04, owner: each run gets a fresh
+  project and the runner a scoped ClusterRole (`deploy/openshift-runner/`,
+  applied by the cluster's owners); nothing may be left on the cluster; the
+  daily re-test also runs there. Same day, corrected: the cluster is
+  **shared** with other workloads and their secrets, not dedicated, so
+  ADR-007 rev 5 narrows the role (no CRD writes; ClusterRoles changed or
+  deleted only by name), and the fourteen images that need escalate/bind,
+  webhooks or CRDs get no OpenShift run there (owner: kind only until P.2e). ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.
@@ -161,8 +164,10 @@ promoted to Red Hat.*
 *As anyone shipping a factory image to OpenShift customers, I want every image
 proven on each OpenShift version we support, not one, so that "passed on
 OpenShift" is true for the version a customer actually runs.*
-- **Why:** P.2b level 2 tests on one dedicated cluster, so it proves one
-  version. Customers run several; OpenShift also changes what is available by
+- **Why:** P.2b level 2 tests on one cluster, shared with other workloads,
+  so it proves one version, and cannot test the fourteen images that need
+  escalate/bind, webhooks or CRDs (ADR-007 rev 5); dedicated clusters here
+  could. Customers run several; OpenShift also changes what is available by
   version (Gateway API resources: BackendTLSPolicy from 4.22, TLSRoute later;
   SCO requires 4.22+, epic SA-9862).
 - **Shape (to plan):** one dedicated cluster per supported version (likely

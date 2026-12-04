@@ -8,8 +8,8 @@
 # kind. The cluster assigns the UID, and every pod must be admitted under the
 # restricted-v2 SCC.
 #
-# The cluster is dedicated to the factory's tests and outlives every run
-# (owner, 2026-12-04). So by default each run gets a fresh project, made with
+# The cluster is shared with other workloads and outlives every run
+# (ADR-007 rev 5). So by default each run gets a fresh project, made with
 # a ProjectRequest (the runner is admin of that project only) and deleted
 # after; what earlier runs left is swept first; and the run fails if any
 # cluster-scoped object it created is still there after its cleanup.
