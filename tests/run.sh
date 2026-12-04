@@ -289,7 +289,7 @@ expect_fail "check-image: smoke.writable that is not a list fails rule 14" "rule
 dir=$(mutate container-with-package image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
 expect_fail "check-image: a container with a package block fails rule 19" "rule 19:.*kind: xpkg" scripts/check-image.sh "$dir"
 
-# rule 24 (story L.1, ADR-003 decision 11): Rust as an image's main language.
+# rule 25 (story L.1, ADR-003 decision 13): Rust as an image's main language.
 # cargo is a main-language prefetch like gomod. The CVE gate sees no crate in a
 # Rust binary unless the image tells it: grype reads only what cargo-auditable
 # records in the binary, and trivy also reads a shipped Cargo.lock. So a Rust
@@ -304,13 +304,13 @@ rust() { # <case-name>: the good fixture turned into a good Rust image
 dir=$(rust rust-good)
 expect_pass "check-image: a Rust image (cargo prefetch of the main source) with cargo-auditable and a shipped Cargo.lock passes" scripts/check-image.sh "$dir"
 dir=$(rust rust-no-lock) && sed -i.bak -e '/Cargo.lock/d' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
-expect_fail "check-image: a Rust image that ships no Cargo.lock fails rule 24" "rule 24:.*Cargo.lock" scripts/check-image.sh "$dir"
+expect_fail "check-image: a Rust image that ships no Cargo.lock fails rule 25" "rule 25:.*Cargo.lock" scripts/check-image.sh "$dir"
 dir=$(rust rust-lock-elsewhere) && sed -i.bak -e 's#/usr/share/image-good/Cargo.lock#/Cargo.lock#' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
-expect_fail "check-image: a Rust image that ships its Cargo.lock elsewhere fails rule 24" "rule 24:.*/usr/share/image-good/Cargo.lock" scripts/check-image.sh "$dir"
+expect_fail "check-image: a Rust image that ships its Cargo.lock elsewhere fails rule 25" "rule 25:.*/usr/share/image-good/Cargo.lock" scripts/check-image.sh "$dir"
 dir=$(rust rust-not-auditable) && sed -i.bak -e 's/cargo auditable build/cargo build/' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
-expect_fail "check-image: a Rust image built without cargo-auditable fails rule 24" "rule 24:.*cargo auditable" scripts/check-image.sh "$dir"
+expect_fail "check-image: a Rust image built without cargo-auditable fails rule 25" "rule 25:.*cargo auditable" scripts/check-image.sh "$dir"
 dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
-expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 24" scripts/check-image.sh "$dir"
+expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
 
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
@@ -420,7 +420,7 @@ expect_fail "new-image: refuses a language it has no template for" "no template"
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
 # check-image must flag exactly those four.
-# The Rust scaffold the same: it must already meet rule 24.
+# The Rust scaffold the same: it must already meet rule 25.
 for scaffold in annotated rusty; do
   scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh "images/$scaffold" 2>&1)
   scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')

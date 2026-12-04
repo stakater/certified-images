@@ -210,7 +210,7 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** a self-test in the tool's own build, offline, of what the patch fixes, so the patched image cannot exist without the fix; and a check in `make verify` that no patch lacks its upstream link or its tracking issue.
 
-## 17. Rust as an image's main language (added 2026-12-04, story L.1, ADR-003 decision 11)
+## 17. Rust as an image's main language (added 2026-12-04, story L.1, ADR-003 decision 13)
 
 | Source | What it does | What we copy |
 |---|---|---|
@@ -219,7 +219,7 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 | Chainguard / Wolfi `vector.yaml` (⚠️ not re-read for this story; from the plan) | Builds with `cargo auditable` so scanners read the crates from the binary | cargo-auditable, built here from its pinned source |
 | trivy and syft, tried 2026-12-04 on an image holding Vector's `Cargo.lock` | trivy reads a `Cargo.lock` in an image (1,293 crates); syft's image catalogers do not (0), only cargo-auditable data in binaries | Both: the shipped lockfile and cargo-auditable (check-image rule 24) |
 
-**What we add:** `protoc` and `cmake` built from pinned sources inside the offline build (ADR-003 decision 11 b; ⚠️ no reference does exactly this).
+**What we add:** `protoc` and `cmake` built from pinned sources inside the offline build (ADR-003 decision 13 b; ⚠️ no reference does exactly this).
 
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.

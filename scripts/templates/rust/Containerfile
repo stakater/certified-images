@@ -1,5 +1,5 @@
 # Stakater build of __NAME__: rebuilt from upstream source on Red Hat UBI.
-# A Rust upstream (ADR-003 decision 11; the first was images/vector).
+# A Rust upstream (ADR-003 decision 13; the first was images/vector).
 # Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
 # with cargo-auditable's source under src/_sources/, Hermeto-prefetches the
 # crates of both Cargo.lock files into ./hermeto-output, then builds with the
@@ -17,7 +17,7 @@ ARG BASE_TAG=latest@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c42
 
 ########## tools stage (not shipped): cargo-auditable, from its own source ##########
 # It records the crates compiled into the binary in the binary, where grype and
-# trivy read them (ADR-003 decision 11, check-image rule 24).
+# trivy read them (ADR-003 decision 13, check-image rule 25).
 FROM docker.io/library/rust:${RUST_TAG} AS tools
 COPY src/_sources/cargo-auditable/ /tools-src/cargo-auditable/
 COPY hermeto-output/ /tmp/hermeto-output/
@@ -111,7 +111,7 @@ LABEL name="stakater/__NAME__" \
 # TODO: add NOTICE and third-party licence files if upstream ships them.
 COPY --from=build /src/LICENSE /licenses/LICENSE
 
-# trivy also reads upstream's Cargo.lock from here (check-image rule 24).
+# trivy also reads upstream's Cargo.lock from here (check-image rule 25).
 COPY --from=build /src/Cargo.lock /usr/share/__NAME__/Cargo.lock
 
 COPY --from=build --chown=1001:0 --chmod=0555 /out/app /usr/local/bin/app

@@ -76,7 +76,7 @@ Answers needed, each shown with a real build:
 - `image.yaml`: `prefetch: [{"type": "cargo", "path": "."}]` (plus `rpm` if
   step 0 needs it); `staging.visibility: public` (owner, 2026-12-04);
   consumers SCO.
-- **The CVE gate sees the crates** (check-image rule 24): the binary is
+- **The CVE gate sees the crates** (check-image rule 25): the binary is
   built with `cargo auditable`, and the image carries upstream's exact
   `Cargo.lock` at `/usr/share/vector/Cargo.lock`. Changed 2026-12-04 from
   "lockfile only": trivy 0.76.2 reads a `Cargo.lock` in an image (1,293
@@ -98,6 +98,11 @@ Answers needed, each shown with a real build:
 
 ## Spike results (step 0), 2026-12-04: blocked on Hermeto
 
+Update, 2026-12-04: unblocked by the owner's decision to run a patched
+Hermeto (ADR-003 decision 12, `tools/hermeto/`, #225; `tools.env` pin #236).
+The fix is offered upstream as hermetoproject/hermeto#1876; issue #221
+tracks returning to upstream's release.
+
 Evidence: PR #179, images workflow run 47296932742, job 144929569071 (the
 `images/vector` job at commit 053e244), and the local checks named below.
 Vector was built in CI only, because the local machine was shared and overloaded.
@@ -109,7 +114,7 @@ Vector was built in CI only, because the local machine was shared and overloaded
 | 2. protoc, cmake, perl | perl: in the Rust image (openssl-src needs it). cmake and protoc: built from pinned sources (`build.extraSources`) in a tools stage: protobuf v21.12, which is upstream's own protoc version, and CMake v3.31.12, the newest 3.x (CMake 4 refuses librdkafka's `cmake_minimum_required(3.2)`). Not rpm: UBI 9's repositories have `cmake` 3.31.8 but no `protobuf-compiler` and no bison. Not a crate that vendors protoc: none is in upstream's lockfile. Not generic. Which crates need them: cmake only `rdkafka-sys` (`cargo tree -i cmake`); protoc `prost-build` and `tonic-prost-build` (Vector, opentelemetry-proto, vector-api-client, databricks-zerobus-ingest-sdk). `krb5-src` builds only the libraries, which avoids yacc (its build.rs) | ⚠️ not yet built: the prefetch failed first (below) |
 | 3. Features | Upstream's release set for x86_64 Linux: `--no-default-features --features target-x86_64-unknown-linux-gnu`. That is `target-base` (the api client, `rdkafka?/cmake_build` and dnstap), plus `tikv-jemallocator`, plus `vendored` (gssapi-vendored: libsasl2 and krb5 built from source). With the release profile (fat LTO, one codegen unit), `CFLAGS=-g0 -O3` and `--target x86_64-unknown-linux-gnu`, as in upstream's Makefile `target/%/vector` | Containerfile; ⚠️ not yet built |
 | 4. glibc | The Containerfile checks that the newest glibc symbol is at most 2.34 and that the only shared libraries needed are ld-linux, libc, libm, libgcc_s and libz. All of them are in UBI 9 minimal (glibc 2.34, zlib 1.2.11, checked). The runtime stage then runs `vector --version` | ⚠️ not yet built |
-| Scanners see crates | trivy 0.76.2 reads a `Cargo.lock` in an image (1,293 crates); syft 1.57.2 (grype) reads none. So the image has both: cargo-auditable (v0.7.8, built from its pinned source, its crates prefetched with `cargo`) and the shipped lockfile. check-image rule 24 requires both | local scan of a UBI image holding Vector's Cargo.lock |
+| Scanners see crates | trivy 0.76.2 reads a `Cargo.lock` in an image (1,293 crates); syft 1.57.2 (grype) reads none. So the image has both: cargo-auditable (v0.7.8, built from its pinned source, its crates prefetched with `cargo`) and the shipped lockfile. check-image rule 25 requires both | local scan of a UBI image holding Vector's Cargo.lock |
 | Build time | ⚠️ unknown: the build never reached the compile. The job timeout is raised to 240 minutes for `images/vector` only | none yet |
 
 **Blocker.** The prefetch fails before any build:

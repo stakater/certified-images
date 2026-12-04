@@ -27,8 +27,8 @@ image is not admitted (ADR-003).
 
 Go and Rust upstreams have a template (`scripts/templates/go/`, `rust/`). For
 a Rust upstream pass `rust` as a fourth argument to `new-image.sh`, and read
-ADR-003 decision 11 and `images/vector`: the image builds with cargo-auditable
-and ships upstream's `Cargo.lock` (check-image rule 24), and a build tool the
+ADR-003 decision 13 and `images/vector`: the image builds with cargo-auditable
+and ships upstream's `Cargo.lock` (check-image rule 25), and a build tool the
 Rust image lacks is built from a pinned source. For another language, stop and
 say that a template and a Hermeto fetcher check are needed first; that is a
 story.

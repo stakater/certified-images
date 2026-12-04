@@ -1,7 +1,7 @@
 # One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
 #
 # The first image whose main language is Rust (story L.1, issue #122,
-# docs/planning/l1-rust-images-vector.md, ADR-003 decision 11).
+# docs/planning/l1-rust-images-vector.md, ADR-003 decision 13).
 #
 # Admission (ADR-002 rule 1), checked 2026-12-04:
 #   (a) no Red Hat image we can use: Red Hat's Vector
@@ -39,7 +39,7 @@ build:
   # upstream's Cargo.lock, and from cargo-auditable's (below).
   prefetch: '[{"type": "cargo", "path": "."}, {"type": "cargo", "path": "_sources/cargo-auditable"}]'
   # Three build tools, built from their own pinned sources in the
-  # Containerfile (ADR-003 decision 11). None is in the Rust image, and no
+  # Containerfile (ADR-003 decision 13). None is in the Rust image, and no
   # typed fetcher supplies protoc or cmake: UBI's repositories have cmake but
   # no protoc, and the Rust image is Debian. Nothing of them is shipped but
   # the dependency list cargo-auditable writes into the binary.
@@ -75,7 +75,7 @@ build:
 #   - UBI 9 minimal in place of distroless cc (Debian 13). USER 1001 in place
 #     of root. Built with the Rust image of upstream's own toolchain version
 #     (Debian 12) in place of cross-rs' Ubuntu image.
-#   - the CVE gate sees the crates (ADR-003 decision 11): the binary is built
+#   - the CVE gate sees the crates (ADR-003 decision 13): the binary is built
 #     with cargo-auditable, which records the crates compiled in, and
 #     upstream's Cargo.lock ships at /usr/share/vector/Cargo.lock, which
 #     trivy reads too (every locked crate, also ones not compiled in).

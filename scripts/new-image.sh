@@ -3,7 +3,7 @@
 #   scripts/new-image.sh <name> <github-owner/repo> <tag> [go|rust]
 # <name> must be a lowercase slug (letters, digits, hyphens). The language
 # (default go) picks scripts/templates/<language>/: its Containerfile, and its
-# build.yaml, the build: block of image.yaml (ADR-003 decision 11 for rust).
+# build.yaml, the build: block of image.yaml (ADR-003 decision 13 for rust).
 # Resolves the tag to its commit (ADR-003) so image.yaml is pinned from day one.
 set -euo pipefail
 NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag}; LANG_=${4:-go}

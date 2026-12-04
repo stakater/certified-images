@@ -1,5 +1,5 @@
 # Stakater build of Vector: rebuilt from upstream source on Red Hat UBI.
-# The first image whose main language is Rust (story L.1, ADR-003 decision 11).
+# The first image whose main language is Rust (story L.1, ADR-003 decision 13).
 # Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into
 # ./src, with the sources of two build tools under src/_sources/, and
 # Hermeto-prefetches the crates of upstream's Cargo.lock into ./hermeto-output;
@@ -24,7 +24,7 @@ ARG BASE_TAG=latest@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c42
 # image. Here both are built from the sources image.yaml pins
 # (build.extraSources), with nothing but the Rust image's C and C++ compiler,
 # and so is cargo-auditable, with the crates Hermeto prefetched from its
-# Cargo.lock (ADR-003 decision 11). None of them is shipped.
+# Cargo.lock (ADR-003 decision 13). None of them is shipped.
 FROM docker.io/library/rust:${RUST_TAG} AS tools
 ARG CMAKE_VERSION=3.31.12
 ARG PROTOC_VERSION=21.12
@@ -170,7 +170,7 @@ COPY --from=build /src/licenses/ /usr/share/vector/licenses/
 COPY --from=build /src/NOTICE /src/LICENSE-3rdparty.csv /usr/share/vector/
 # The CVE gate sees the crates through this file: upstream's Cargo.lock, as
 # committed at the pinned commit, which both scanners read as a Rust
-# lockfile (ADR-003 decision 11). It lists every locked crate, also those the
+# lockfile (ADR-003 decision 13). It lists every locked crate, also those the
 # release features do not compile in.
 COPY --from=build /src/Cargo.lock /usr/share/vector/Cargo.lock
 
