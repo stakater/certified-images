@@ -162,6 +162,7 @@ metadata:
   name: certified-images-runner-api-endpoints
   namespace: default
 rules:
+  # Every image's test: the API server's addresses, for the no-internet policy.
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]
     verbs: [get, list]

@@ -217,7 +217,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: retest-openshift
-          path: ${{ runner.temp }}/openshift
+          # The logs and results; not the upstream source each re-test fetched.
+          path: |
+            ${{ runner.temp }}/openshift
+            !${{ runner.temp }}/openshift/*/src
           retention-days: 7
 
   # One issue per image whose published release fails on OpenShift, apart
