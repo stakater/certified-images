@@ -5,8 +5,8 @@
 # from, and RBAC. All three come from the pinned upstream source (TEST_SOURCE):
 #   - config/crd/bases: STUNner's CRDs (GatewayConfig, Dataplane, UDPRoute, ...);
 #   - config/gateway-api-v<version>/crd: the Gateway API CRDs upstream ships
-#     with the release, pinned by that version (GatewayClass, Gateway,
-#     TCPRoute, UDPRoute);
+#     with the release, pinned by that version; of them only GatewayClass and
+#     Gateway, and only where the cluster does not serve them yet (below);
 #   - config/rbac/role.yaml: what the operator may do.
 # Then one pod under restricted pod security, with no route to the internet.
 # Its dataplane pods reach it on its configuration discovery port (13478) at
@@ -26,6 +26,9 @@ uid=${TEST_RUN_AS_USER:-}
 init=${TEST_NO_INTERNET_INIT:-}
 init_list=$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)
 NAME=stunner-gateway-operator
+
+# shellcheck source=scripts/functional-lib.sh
+. "$(dirname "$0")/../../../scripts/functional-lib.sh"
 
 for tool in kubectl jq; do
   command -v "$tool" >/dev/null || {
@@ -47,11 +50,27 @@ container_security='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":t
 
 # CRDs (left in place, as the other operator tests do), a ClusterRole and
 # binding named after the namespace (removed by cleanup.sh), and one pod.
-kubectl apply --server-side -f "$SRC/config/crd/bases" -f "${gwapi[0]}" >/dev/null
-kubectl wait --for=condition=Established --timeout="${TIMEOUT}s" \
-  crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io \
-  crd/gatewayconfigs.stunner.l7mp.io crd/dataplanes.stunner.l7mp.io crd/udproutes.stunner.l7mp.io >/dev/null
-echo "ok   - STUNner's CRDs and the Gateway API CRDs ($(basename "$(dirname "${gwapi[0]}")"), from the pinned source) are established"
+# Of the Gateway API, the operator needs only GatewayClass and Gateway at v1:
+# it watches Gateway API TCPRoute and UDPRoute only where the cluster serves
+# them (isServed, internal/controllers/route.go), and the test routes media
+# with STUNner's own UDPRoute (stunner.l7mp.io). So upstream's Gateway API
+# TCPRoute and UDPRoute CRDs are not installed, and a Gateway
+# API CRD is installed only where the cluster does not serve it yet; a served
+# one is never changed. On OpenShift the Ingress Operator owns them and
+# refuses any change (OpenShift 4.21 serves GatewayClass and Gateway itself).
+crds=(-f "$SRC/config/crd/bases") established=(crd/gatewayconfigs.stunner.l7mp.io crd/dataplanes.stunner.l7mp.io crd/udproutes.stunner.l7mp.io)
+missing=$(unserved gateway.networking.k8s.io/v1 gatewayclasses gateways) || {
+  echo "deploy: could not read which Gateway API resources the cluster serves" >&2
+  exit 1
+}
+for r in $missing; do
+  crds+=(-f "${gwapi[0]}/gateway.networking.k8s.io_$r.yaml") established+=("crd/$r.gateway.networking.k8s.io")
+done
+kubectl apply --server-side "${crds[@]}" >/dev/null
+kubectl wait --for=condition=Established --timeout="${TIMEOUT}s" "${established[@]}" >/dev/null
+gw="already served by the cluster, left as they are"
+[ -z "$missing" ] || gw="installed from $(basename "$(dirname "${gwapi[0]}")") in the pinned source"
+echo "ok   - STUNner's CRDs are established; Gateway API GatewayClass and Gateway $gw"
 kubectl create -f "$SRC/config/rbac/role.yaml" --dry-run=client -o json |
   jq --arg name "$NAME-$NS" '.metadata.name = $name' | kubectl apply -f - >/dev/null
 jq -n --arg ns "$NS" --arg sa "$NAME" --arg name "$NAME-$NS" '{ apiVersion: "v1", kind: "List", items: [

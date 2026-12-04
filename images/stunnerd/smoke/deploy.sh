@@ -35,9 +35,10 @@ done
 
 pod_security=$(jq -cn --arg uid "$uid" '{ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
   + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)')
-# The fixture's image has no user (it is FROM scratch), so it always gets one.
+# The fixture's image has no user (it is FROM scratch), so it needs one: ours,
+# or, where the cluster assigns UIDs, the namespace's (restricted-v2 refuses others).
 fixture_security=$(jq -cn --arg uid "$uid" '{ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-  + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)')
+  + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)')
 container_security='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}'
 
 # 1. The UDP echo servers (fixtures).
