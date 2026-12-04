@@ -29,6 +29,9 @@ Only Go upstreams have a template today. For another language, stop and say
 that a template and a Hermeto fetcher check are needed first; that is a story.
 A Go program with a web UI built with pnpm is covered (ADR-003 §8): see
 `images/prometheus` for the extra build stage and the `pnpm` prefetch entries.
+A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
+(corepack, `packageManager`), is covered too (ADR-003 §11): see `images/traefik`
+for the lockfile of our own that brings Yarn, and the checksum check.
 
 ## 2. Scaffold
 
