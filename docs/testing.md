@@ -120,7 +120,9 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   runner may not write CRDs, bind or escalate, or create webhooks, so
   Crossplane and its packages and the operators that install CRDs get no
   OpenShift run there at all (ADR-007 rev 5 lists them); they are tested on
-  kind only, and nothing says OpenShift about them.
+  kind only, and nothing says OpenShift about them. Each carries
+  `test.openshiftWaiver` (check-image rule 25, issue #237): the daily
+  OpenShift re-test says "not run on OpenShift" and opens no issue.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.

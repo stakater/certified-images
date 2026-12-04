@@ -191,6 +191,11 @@ jobs:
               status=1
               continue
             fi
+            # test.openshiftWaiver (ADR-007 rev 5): not run, no record, no issue.
+            if grep -q '^waived=' "$out.env"; then
+              echo "$name: not run on OpenShift: $(sed -n 's/^waived=//p' "$out.env")"
+              continue
+            fi
             grep -qx 'published=true' "$out.env" || continue
             ref=$(sed -n 's/^ref=//p' "$out.env")
             exit_status=1

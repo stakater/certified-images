@@ -363,3 +363,13 @@ no OpenShift claim (ADR-010 rev 4), until a dedicated cluster exists (P.2e).
 merges, while the runner is idle (an object that appears during a run is
 treated as the run's leftover); pin the runner pod to a node no other
 workload uses. The owner: decide on rev 5 and the fifteen images.
+
+**Waivers (same day, owner's request via the coordinator).** The fifteen
+images above each got a daily "Published <image> fails on OpenShift" issue.
+Each now carries `test.openshiftWaiver` (reason linking issue #237, until
+2027-01-03; check-image rule 25 fails after that): the daily OpenShift
+re-test prints "not run on OpenShift: <reason>", records no run and opens no
+issue. The publish gate is unchanged. Group C (#229) confirmed the secrets
+grants in cloudnative-pg's, plugin-barman-cloud's, group-sync-operator's and
+kcp-operator's upstream ClusterRoles, and kcp-operator's `kubectl create
+namespace`; its namespace-scoped option is weighed in ADR-007 rev 5.

@@ -289,6 +289,25 @@ else
   fi
 fi
 
+# rule 25: test.openshiftWaiver (ADR-007 rev 5): the image's test needs rights
+# the shared OpenShift cluster does not give, so the daily OpenShift re-test
+# does not run it. A reason, and a date at most 30 days ahead on which this
+# rule fails. It is never a pass: nothing may say OpenShift (ADR-010 rev 4).
+os_waiver=$(printf '%s' "$JSON" | jq -c '.test.openshiftWaiver // empty')
+if [ -n "$os_waiver" ]; then
+  [ -n "$(printf '%s' "$os_waiver" | jq -r '.reason // ""')" ] || err 25 "test.openshiftWaiver needs a reason: which right the shared cluster lacks, and the tracking issue"
+  os_until=$(printf '%s' "$os_waiver" | jq -r '.until // ""')
+  os_state=$(jq -rn --arg until "$os_until" --argjson now "${NOW:-$(date +%s)}" '
+    (($until + "T23:59:59Z") | fromdateiso8601) as $end
+    | if $end < $now then "expired" elif ($end - $now) > (31 * 86400) then "far" else "ok" end' 2>/dev/null) || os_state=unreadable
+  case "$os_state" in
+    ok) ;;
+    expired) err 25 "test.openshiftWaiver expired on $os_until: test the image on OpenShift, or renew the waiver with a reason" ;;
+    far) err 25 "test.openshiftWaiver until $os_until is more than 30 days ahead" ;;
+    *) err 25 "test.openshiftWaiver needs until, a date (YYYY-MM-DD) at most 30 days ahead, got '$os_until'" ;;
+  esac
+fi
+
 # rule 22: the binary's version (ADR-010 layer 4; Hummingbird's "versions"
 # test). test.version.command says how to ask the image for its version, and
 # the build fails unless the answer names the pinned upstream version

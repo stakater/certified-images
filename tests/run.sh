@@ -216,6 +216,37 @@ expect_fail "check-image: a waiver more than 30 days ahead fails rule 21" "rule 
 dir=$(waived func-both later 2026-12-20) && cp -R "$FIX/image-good/functional" "$dir/"
 expect_fail "check-image: a waiver next to a functional test fails rule 21" "rule 21:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
+# OpenShift cluster does not give says so with test.openshiftWaiver, a reason
+# and a date at most 30 days ahead. The daily OpenShift re-test then does not
+# run it, records no pass, and opens no issue for it.
+os_waived() { # <case-name> <reason> <until>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk -v reason="$2" -v until="$3" '{ print } /^  command: \["--help"\]/ {
+    print "  openshiftWaiver:"
+    if (reason != "") print "    reason: " reason
+    if (until != "") print "    until: " until }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(os_waived os-waived 'needs escalate and bind' 2026-12-20)
+expect_pass "check-image: an OpenShift waiver with a reason and a date within 30 days passes rule 25" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+os_retest() { # <image dir>: the OpenShift re-test's output must be the waiver's reason, alone
+  local got
+  got=$(RETEST_PLATFORM=openshift scripts/retest-image.sh "$1" "$TMP/os-retest-out")
+  [ "$got" = "waived=needs escalate and bind" ] || {
+    echo "got: $got"
+    return 1
+  }
+}
+expect_pass "retest-image: an OpenShift waiver is not run on OpenShift, and says why" os_retest "$dir"
+dir=$(os_waived os-no-reason '' 2026-12-20)
+expect_fail "check-image: an OpenShift waiver without a reason fails rule 25" "rule 25:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(os_waived os-expired later 2026-11-20)
+expect_fail "check-image: an OpenShift waiver whose date has passed fails rule 25" "rule 25:.*expired" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(os_waived os-too-far later 2027-03-01)
+expect_fail "check-image: an OpenShift waiver more than 30 days ahead fails rule 25" "rule 25:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
 # rule 22 (ADR-010 layer 4, copied from Hummingbird's "versions" test): the
 # image says how its binary reports its version, so the build can check it is
 # the pinned one; or says why it reports none.
