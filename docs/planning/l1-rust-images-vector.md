@@ -39,15 +39,23 @@ rule set for it, and the scanners do not see Rust crates (ADR-003 decision
 
 ## Prior art
 
-- **Red Hat OpenShift Logging** builds Vector hermetically in Konflux with
-  cachi2/Hermeto's cargo prefetch (⚠️ to read: the `ViaQ/vector` fork's
-  `Containerfile` and `.tekton` pipeline, for how they provide `protoc` and
-  `cmake` offline and which features they build). This is the reference to
-  copy for the build.
+- **Red Hat OpenShift Logging** (read 2026-12-04, `ViaQ/vector` branch
+  `v0.57.0-rh`, `Dockerfile`, `Dockerfile.art`, `Makefile`): a UBI 9 builder
+  with `cmake`, `perl` and `gcc-c++` from RPMs and Rust from `rust-toolset`,
+  `cargo build --release --offline` with **their own, smaller** feature list,
+  and `protoc` **downloaded** by upstream's `install-protoc.sh`. No `.tekton/`
+  in that repository. So it is no reference for `protoc` offline, nor for the
+  features; it is for the UBI runtime and the offline cargo build
+  (`docs/references.md` §15).
 - **Chainguard/Wolfi** builds `vector` with `cargo-auditable`, so scanners
-  read the crates from the binary (⚠️ to read: wolfi-dev/os `vector.yaml`).
-- Vector's own release builds: `--no-default-features --features
-  target-x86_64-unknown-linux-gnu` (⚠️ to confirm in its Makefile).
+  read the crates from the binary. ⚠️ Not re-read: `wolfi-dev/os` has no
+  `vector.yaml` at its root any more (404, 2026-12-04); finding the current
+  file would resolve this.
+- Vector's own release builds, confirmed 2026-12-04 in its `Makefile`
+  (`target/%/vector`): `cross build --release --target
+  x86_64-unknown-linux-gnu --no-default-features --features
+  target-x86_64-unknown-linux-gnu`, `CFLAGS=-g0 -O3`, the release profile
+  (fat LTO, one codegen unit), `protoc` 21.12, `cmake` from cross-rs' image.
 
 ## Design
 
@@ -68,12 +76,14 @@ Answers needed, each shown with a real build:
 - `image.yaml`: `prefetch: [{"type": "cargo", "path": "."}]` (plus `rpm` if
   step 0 needs it); `staging.visibility: public` (owner, 2026-12-04);
   consumers SCO.
-- **The CVE gate sees the crates:** the image carries upstream's exact
-  `Cargo.lock` at `/usr/share/vector/Cargo.lock`, which trivy and grype both
-  scan as a Rust lockfile. Conservative: it lists every locked crate, also
-  ones a feature did not compile. `cargo-auditable` (Chainguard's way) is the
-  later improvement if the toolchain can carry it offline. A unit check
-  fails if a Rust image has neither.
+- **The CVE gate sees the crates** (check-image rule 24): the binary is
+  built with `cargo auditable`, and the image carries upstream's exact
+  `Cargo.lock` at `/usr/share/vector/Cargo.lock`. Changed 2026-12-04 from
+  "lockfile only": trivy 0.76.2 reads a `Cargo.lock` in an image (1,293
+  crates) but syft 1.57.2, grype's cataloger, reads none (0), only the data
+  cargo-auditable writes into a binary. cargo-auditable is therefore built
+  from its pinned source (v0.7.8) in the tools stage, with its crates
+  prefetched by `cargo`.
 - **Functional test** (bats): SCO's own pipeline shape. An `http_server`
   source receives audit events, a VRL `remap` transforms them, a `filter`
   drops what SCO drops, an `aws_s3` sink writes to an S3-compatible store
@@ -85,6 +95,40 @@ Answers needed, each shown with a real build:
   after it takes over the volume.
 
 **Not changing:** the pipeline's gates; Go images.
+
+## Spike results (step 0), 2026-12-04: blocked on Hermeto
+
+Evidence: PR #179, images workflow run 47296932742, job 144929569071 (the
+`images/vector` job at commit 053e244), and the local checks named below.
+Vector was built in CI only, because the local machine was shared and overloaded.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Tag and commit | v0.63.0 = `62db166791160b8fc567e127fc2bd4de55cfe665`; fetch-source confirmed the tag in CI | `git ls-remote`; CI log "fetch-source: ... v0.63.0 @ 62db166" |
+| 1. Toolchain | `docker.io/library/rust:1.100.0-bookworm@sha256:75d26c23...`, upstream's `rust-toolchain.toml` (1.100.0). It has gcc, g++, make, perl, autotools, git and python3. It has **no cmake and no protoc**, and no bison | `docker run ... which cmake protoc perl ...` |
+| 2. protoc, cmake, perl | perl: in the Rust image (openssl-src needs it). cmake and protoc: built from pinned sources (`build.extraSources`) in a tools stage: protobuf v21.12, which is upstream's own protoc version, and CMake v3.31.12, the newest 3.x (CMake 4 refuses librdkafka's `cmake_minimum_required(3.2)`). Not rpm: UBI 9's repositories have `cmake` 3.31.8 but no `protobuf-compiler` and no bison. Not a crate that vendors protoc: none is in upstream's lockfile. Not generic. Which crates need them: cmake only `rdkafka-sys` (`cargo tree -i cmake`); protoc `prost-build` and `tonic-prost-build` (Vector, opentelemetry-proto, vector-api-client, databricks-zerobus-ingest-sdk). `krb5-src` builds only the libraries, which avoids yacc (its build.rs) | ⚠️ not yet built: the prefetch failed first (below) |
+| 3. Features | Upstream's release set for x86_64 Linux: `--no-default-features --features target-x86_64-unknown-linux-gnu`. That is `target-base` (the api client, `rdkafka?/cmake_build` and dnstap), plus `tikv-jemallocator`, plus `vendored` (gssapi-vendored: libsasl2 and krb5 built from source). With the release profile (fat LTO, one codegen unit), `CFLAGS=-g0 -O3` and `--target x86_64-unknown-linux-gnu`, as in upstream's Makefile `target/%/vector` | Containerfile; ⚠️ not yet built |
+| 4. glibc | The Containerfile checks that the newest glibc symbol is at most 2.34 and that the only shared libraries needed are ld-linux, libc, libm, libgcc_s and libz. All of them are in UBI 9 minimal (glibc 2.34, zlib 1.2.11, checked). The runtime stage then runs `vector --version` | ⚠️ not yet built |
+| Scanners see crates | trivy 0.76.2 reads a `Cargo.lock` in an image (1,293 crates); syft 1.57.2 (grype) reads none. So the image has both: cargo-auditable (v0.7.8, built from its pinned source, its crates prefetched with `cargo`) and the shipped lockfile. check-image rule 24 requires both | local scan of a UBI image holding Vector's Cargo.lock |
+| Build time | ⚠️ unknown: the build never reached the compile. The job timeout is raised to 240 minutes for `images/vector` only | none yet |
+
+**Blocker.** The prefetch fails before any build:
+
+    ValueError: Invalid purl: version argument must be a string: {'workspace': True}.
+
+Hermeto's `cargo` fetcher (`_resolve_main_package` in
+`hermeto/core/package_managers/cargo/resolver.py`) reads the version from
+`[workspace.package]` only when `package.version` is missing. Vector's root
+`Cargo.toml` has `version.workspace = true`, which TOML reads as a table,
+and Hermeto puts that table into the purl. The same code is in 0.64.0 (our pin),
+0.65.1 (the newest release) and main (a7c3a30, read 2026-12-04). Within
+the factory's rules there is no way round it. Vector's `Cargo.toml` may not
+be patched: patches may only bump dependencies or add lockfiles. The tool may
+not be patched or unpinned, and the generic fetcher is not allowed. A
+temporary rewrite of the file in `prefetch.sh` was tried (d9e52bb). It was
+reverted because it changes the rules. Next, a person opens the issue and offers the fix drafted in
+`l1-hermeto-cargo-workspace-version.patch`. Once a Hermeto release has the fix,
+Renovate bumps `HERMETO_IMAGE` and the spike continues from the build.
 
 ## Checks (red first)
 

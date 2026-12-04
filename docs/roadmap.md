@@ -348,7 +348,7 @@ images we publish without anyone copying digests by hand.*
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
 
-**Story L.1 — Rust as an image's main language, starting with Vector** 🔨 *(in progress 2026-12-04, PR #179; approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
+**Story L.1 — Rust as an image's main language, starting with Vector** 🔨 *(in progress 2026-12-04, PR #179; ⚠️ blocked on a Hermeto defect, see the planning doc; approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
 *As the SCO team, I want Vector built from source by the factory, so that the
 collector of SCO's audit logs is hardened, scanned and proven like every
 other image.*
