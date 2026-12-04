@@ -42,8 +42,11 @@ build:
 # Differences from upstream's image, on purpose:
 #   - The binary is /usr/local/bin/stunnerd, not /usr/bin/stunnerd. Both are
 #     on PATH, which is how the operator runs it (command "stunnerd").
-#   - ENTRYPOINT stunnerd with CMD "-c /stunnerd.conf", where upstream has the
-#     whole command in CMD: the same default, and the image starts the same.
+#   - ENTRYPOINT stunnerd with CMD "-c file:///stunnerd.conf", where upstream
+#     has "stunnerd -c /stunnerd.conf" in CMD. stunnerd takes a bare path for
+#     the address of a configuration server (it asks http:///stunnerd.conf/...
+#     and fails: seen in this image's first CI run, 2026-12-04), so upstream's
+#     default does not load the file it ships. file:// does.
 #   - USER 1001; upstream's image (FROM scratch) has no user and runs as root.
 #   - The build date is not compiled in, so the same source gives the same binary.
 test:
@@ -52,9 +55,9 @@ test:
   # stunnerd has no version flag; it logs its version first thing, and then
   # fails on a configuration that does not exist (ADR-010, rule 22).
   version:
-    command: ["-c", "/no/such/stunnerd.conf"]
+    command: ["-c", "file:///no/such/stunnerd.conf"]
   badConfig:
-    command: ["-c", "/no/such/stunnerd.conf"]
+    command: ["-c", "file:///no/such/stunnerd.conf"]
     message: "failed to read config file.*/no/such/stunnerd.conf"
 
 # Smoke test: smoke/deploy.sh runs stunnerd as a TURN server with a fixed

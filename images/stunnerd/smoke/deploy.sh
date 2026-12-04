@@ -86,7 +86,7 @@ jq -n --arg image "$IMAGE" --argjson pod "$pod_security" --argjson sc "$containe
       initContainers: $init,
       containers: [ {
         name: "stunnerd", image: $image, imagePullPolicy: "IfNotPresent",
-        args: [ "-c", "/etc/stunnerd/stunnerd.conf" ],
+        args: [ "-c", "file:///etc/stunnerd/stunnerd.conf" ],
         env: [ { name: "STUNNER_ADDR", valueFrom: { fieldRef: { fieldPath: "status.podIP" } } } ],
         ports: [ { containerPort: 3478, protocol: "UDP" }, { containerPort: 8086 } ],
         securityContext: $sc,

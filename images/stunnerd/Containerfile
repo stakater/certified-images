@@ -98,4 +98,4 @@ EXPOSE 3478/udp 3478/tcp
 USER 1001
 
 ENTRYPOINT ["/usr/local/bin/stunnerd"]
-CMD ["-c", "/stunnerd.conf"]
+CMD ["-c", "file:///stunnerd.conf"]
