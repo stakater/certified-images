@@ -83,8 +83,10 @@ ENV PATH=/opt/tools/bin:${PATH} \
 #
 # The binary must run on UBI 9 (ADR-003 decision 9): no glibc symbol newer
 # than 2.34, and no shared library beyond what UBI minimal has: the C library
-# with its loader, the maths library, libgcc_s, and zlib (librdkafka links it
-# dynamically, as in upstream's own image). The runtime stage then runs it.
+# with its loader, the maths library, libresolv, libgcc_s, and zlib (librdkafka
+# links it dynamically, as in upstream's own image). libresolv.so.2 is part of
+# glibc: the pinned UBI 9 minimal base has /usr/lib64/libresolv.so.2 from
+# glibc-2.34-290.el9_9 (checked 2026-12-04). The runtime stage then runs it.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN . /tmp/hermeto.env && \
     grep -qx "version = \"${UPSTREAM_VERSION#v}\"" Cargo.toml && \
@@ -98,7 +100,7 @@ RUN . /tmp/hermeto.env && \
     needed=$(objdump -p "${bin}" | awk '$1 == "NEEDED" { print $2 }' | sort | tr '\n' ' ') && \
     echo "shared libraries needed: ${needed}" && \
     for lib in ${needed}; do \
-      case "${lib}" in ld-linux-x86-64.so.2 | libc.so.6 | libm.so.6 | libgcc_s.so.1 | libz.so.1) ;; \
+      case "${lib}" in ld-linux-x86-64.so.2 | libc.so.6 | libm.so.6 | libresolv.so.2 | libgcc_s.so.1 | libz.so.1) ;; \
         *) echo "needs ${lib}, which UBI minimal may not have" >&2; exit 1 ;; esac; \
     done && \
     mkdir -p /out/data && cp "${bin}" /out/vector
