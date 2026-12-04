@@ -118,7 +118,8 @@ open the pull request, and says so in the run.
 In Settings → Branches (or Rulesets), for `main`:
 
 - Require a pull request, and review from Code Owners.
-- Require the status check `verify`.
+- Require the status check `verify`. It includes zizmor's audit of the
+  workflows, so this also makes that audit required (`docs/hardened-actions.md`).
 - Do **not** require the `image (...)` checks unless skipped checks are allowed:
   that workflow only runs when images, scripts or workflows change.
 - Allow the Renovate bot to merge without review. ADR-002 rule 6 limits its
