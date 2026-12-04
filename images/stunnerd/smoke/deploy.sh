@@ -10,9 +10,10 @@
 #     tools.env, from the same upstream release);
 #   - stunnerd, the image under test, under restricted pod security as an
 #     arbitrary UID, with no route to the internet. Its configuration has one
-#     TURN listener on UDP 3478, static credentials, and one cluster: the
-#     address of "echo". So it may relay to "echo" and to nothing else, which
-#     is what the operator renders for a UDPRoute to one backend;
+#     TURN listener on UDP 3478, static credentials, one cluster (the address
+#     of "echo") and a filter on the TURN server that allows that address. So
+#     it may relay to "echo" and to nothing else, which is what the operator
+#     renders for a UDPRoute to one backend;
 #   - a Service in front of it, as the operator makes for a Gateway.
 # Passes when the echo servers run and stunnerd is Ready without restarts.
 set -euo pipefail
@@ -63,6 +64,11 @@ echo "ok   - UDP echo servers echo ($echo_ip) and other are running (fixtures)"
 
 # 2. stunnerd's configuration: the structure of upstream's default
 # (cmd/stunnerd/stunnerd.conf), with one cluster that holds the echo server.
+# A cluster's endpoints never grant anything: in 2.x a TURN server refuses
+# every peer its filters do not allow (the first CI run, 2026-12-04, was
+# refused "permission denied" to the echo server without one). So the server
+# also gets a filter that allows the echo server's address, as the operator
+# renders for a route.
 # $STUNNER_ADDR is stunnerd's own: it substitutes its environment into the
 # file, and relays from that address.
 jq -n --arg echo "$echo_ip" '{
@@ -72,8 +78,9 @@ jq -n --arg echo "$echo_ip" '{
     admin: { name: "stunnerd", loglevel: "all:INFO" },
     auths: [ { type: "static", realm: "stunner.l7mp.io", credentials: { username: "user-1", password: "pass-1" } } ],
     listeners: [ { name: "turn-udp", public_address: "$STUNNER_ADDR", protocol: "UDP", port: 3478, servers: [ "turn" ] } ],
-    servers: [ { name: "turn", type: "TURN", clusters: [ "echo" ] } ],
-    clusters: [ { name: "echo", type: "STATIC", protocol: "UDP", endpoints: [ $echo ], addresses: [ "$STUNNER_ADDR" ] } ]
+    servers: [ { name: "turn", type: "TURN", clusters: [ "echo" ], filters: [ "peers" ] } ],
+    clusters: [ { name: "echo", type: "STATIC", protocol: "UDP", endpoints: [ $echo ], addresses: [ "$STUNNER_ADDR" ] } ],
+    filters: [ { name: "peers", rules: [ { action: "ALLOW", ip_block: { cidr: ($echo + "/32") } } ] } ]
   } | tostring) } }' | kubectl -n "$NS" apply -f - >/dev/null
 
 # 3. stunnerd, the image under test, and its Service.
