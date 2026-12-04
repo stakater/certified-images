@@ -60,3 +60,35 @@ eventually() {
     sleep 2
   done
 }
+
+# turn_relay <namespace> <name> <TURN server host:port> <username> <password> <peer ip:port> <UID or empty>
+# Send UDP packets for a few seconds to a peer through a TURN server, from a
+# pod in the namespace, with mediactl (MEDIACTL_IMAGE, tools.env), and succeed
+# only if they come back: the peer is an echo server. mediactl exits non-zero
+# when nothing came back. Prints what mediactl said. For the STUNner images.
+turn_relay() {
+  local ns=$1 name=$2 server=$3 user=$4 pass=$5 peer=$6 uid=${7:-} phase deadline
+  jq -n --arg name "$name" --arg image "${MEDIACTL_IMAGE:?MEDIACTL_IMAGE must be set (tools.env)}" --arg uid "$uid" \
+    --arg server "turn:$server?transport=udp" --arg user "$user" --arg pass "$pass" --arg peer "$peer" '{
+    apiVersion: "v1", kind: "Pod", metadata: { name: $name },
+    spec: {
+      restartPolicy: "Never", automountServiceAccountToken: false,
+      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)),
+      containers: [ {
+        name: "client", image: $image, imagePullPolicy: "IfNotPresent",
+        command: [ "mediactl", "turn", "send", "-t", "3s", "--username", $user, "--password", $pass, $server, $peer ],
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+      } ]
+    } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
+  deadline=$(($(date +%s) + 90))
+  while :; do
+    phase=$(kubectl -n "$ns" get pod "$name" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+    case "$phase" in Succeeded | Failed) break ;; esac
+    [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 2
+  done
+  kubectl -n "$ns" logs "$name" 2>&1 | tail -n 5
+  kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  [ "$phase" = Succeeded ]
+}
