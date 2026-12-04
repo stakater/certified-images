@@ -1,0 +1,2 @@
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)

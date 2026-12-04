@@ -1,0 +1,115 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# The first image whose main language is Rust (story L.1, issue #122,
+# docs/planning/l1-rust-images-vector.md, ADR-003 decision 11).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04:
+#   (a) no Red Hat image we can use: Red Hat's Vector
+#       (openshift-logging/vector-rhel9) is part of OpenShift Logging, for
+#       another purpose, needs a Red Hat login, and SCO must also run on
+#       vanilla Kubernetes (owner, 2026-12-02);
+#   (b) MPL-2.0, which needs a person's sign-off (docs/licences.md): the
+#       owner's decision of 2026-12-02 to build Vector, confirmed 2026-12-04,
+#       is that sign-off. MPL-2.0 asks us to offer the source of MPL files we
+#       ship; we change none, and the pinned commit below and the label
+#       com.stakater.upstream.commit name the source of the ones we ship;
+#   (c) maintained: v0.63.0 released 2026-11-30;
+#   (d) SCO deploys it (its audit-vector chart, today upstream's
+#       timberio/vector:0.61.0-distroless-libc).
+# Upstream commits its lockfile, Cargo.lock (ADR-003).
+kind: container
+name: vector
+displayName: Stakater build of Vector
+summary: "Vector, the observability data pipeline, rebuilt from source on Red Hat UBI"
+description: >-
+  Vector collects, transforms and routes logs and metrics. Built here with the feature set upstream releases for x86_64 Linux. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [vector, logging, observability, pipeline, audit]
+
+upstream:
+  repo: https://github.com/vectordotdev/vector
+  # renovate: datasource=github-tags depName=vectordotdev/vector
+  version: v0.63.0
+  commit: 62db166791160b8fc567e127fc2bd4de55cfe665   # tag must dereference to this (ADR-003)
+  license: MPL-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: Rust crates from
+  # upstream's Cargo.lock, and from cargo-auditable's (below).
+  prefetch: '[{"type": "cargo", "path": "."}, {"type": "cargo", "path": "_sources/cargo-auditable"}]'
+  # Three build tools, built from their own pinned sources in the
+  # Containerfile (ADR-003 decision 11). None is in the Rust image, and no
+  # typed fetcher supplies protoc or cmake: UBI's repositories have cmake but
+  # no protoc, and the Rust image is Debian. Nothing of them is shipped but
+  # the dependency list cargo-auditable writes into the binary.
+  # No renovate comment on protoc and cmake on purpose: each follows what
+  # upstream builds with.
+  extraSources:
+    # cargo-auditable: records the crates compiled into the binary in the
+    # binary itself, where grype and trivy read them. grype does not read a
+    # Cargo.lock in an image (tried 2026-12-04, syft v1.57.2: 0 Rust packages
+    # from /usr/share/vector/Cargo.lock; trivy 0.76.2: 1,293). Chainguard
+    # builds Vector the same way. It commits its Cargo.lock.
+    - path: _sources/cargo-auditable
+      repo: https://github.com/rust-secure-code/cargo-auditable
+      # renovate: datasource=github-tags depName=rust-secure-code/cargo-auditable
+      version: v0.7.8
+      commit: 74ae287406c16070a2410bd0b9791cd515ca9e16
+    # protoc: prost-build generates Vector's protobuf code with it. 21.12 is
+    # the version upstream's release builds install
+    # (scripts/environment/install-protoc.sh at the pinned commit).
+    - path: _sources/protobuf
+      repo: https://github.com/protocolbuffers/protobuf
+      version: v21.12
+      commit: f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c
+    # cmake: rdkafka-sys builds librdkafka with it (upstream's release
+    # features include rdkafka?/cmake_build). 3.x, because CMake 4 refuses
+    # librdkafka's cmake_minimum_required(3.2). 3.31.12 is the newest 3.x.
+    - path: _sources/cmake
+      repo: https://github.com/Kitware/CMake
+      version: v3.31.12
+      commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+
+# Differences from upstream's image (timberio/vector:*-distroless-libc), on purpose:
+#   - UBI 9 minimal in place of distroless cc (Debian 13). USER 1001 in place
+#     of root. Built with the Rust image of upstream's own toolchain version
+#     (Debian 12) in place of cross-rs' Ubuntu image.
+#   - the CVE gate sees the crates (ADR-003 decision 11): the binary is built
+#     with cargo-auditable, which records the crates compiled in, and
+#     upstream's Cargo.lock ships at /usr/share/vector/Cargo.lock, which
+#     trivy reads too (every locked crate, also ones not compiled in).
+# The same: the binary's path, the entrypoint, the features
+# (target-x86_64-unknown-linux-gnu), the release profile, the default
+# configuration at /etc/vector/vector.yaml, /usr/share/vector and
+# /var/lib/vector.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # "vector 0.63.0 (x86_64-unknown-linux-gnu ...)" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (rule 23).
+  badConfig:
+    command: ["validate", "--no-environment", "/no/such/vector.yaml"]
+    message: "/no/such/vector.yaml"
+
+# Smoke test: smoke/deploy.sh runs SCO's pipeline shape (an http_server
+# source, a remap, a filter, an aws_s3 sink to an S3-compatible store in the
+# namespace, and a prometheus_exporter of internal_metrics) under restricted
+# pod security with no route to the internet. functional/test.bats sends it
+# events and reads them back from the store.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of MPL-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-12-02)

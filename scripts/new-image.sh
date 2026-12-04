@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Scaffold a new certified UBI rebuild (kind: container, Go upstream):
-#   scripts/new-image.sh <name> <github-owner/repo> <tag>
-# <name> must be a lowercase slug (letters, digits, hyphens).
+# Scaffold a new certified UBI rebuild (kind: container):
+#   scripts/new-image.sh <name> <github-owner/repo> <tag> [go|rust]
+# <name> must be a lowercase slug (letters, digits, hyphens). The language
+# (default go) picks scripts/templates/<language>/: its Containerfile, and its
+# build.yaml, the build: block of image.yaml (ADR-003 decision 11 for rust).
 # Resolves the tag to its commit (ADR-003) so image.yaml is pinned from day one.
 set -euo pipefail
-NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag}
+NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag}; LANG_=${4:-go}
+TEMPLATES="$(dirname "$0")/templates/${LANG_}"
+[[ "$LANG_" =~ ^[a-z]+$ ]] && [ -f "$TEMPLATES/Containerfile" ] && [ -f "$TEMPLATES/build.yaml" ] ||
+  { echo "no template for language '$LANG_' (scripts/templates/<language>/Containerfile and build.yaml)"; exit 1; }
 [[ "$NAME" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "name '$NAME' must be a lowercase slug: letters, digits and hyphens"; exit 1; }
 DIR="images/${NAME}"
 [ -e "$DIR" ] && { echo "$DIR exists"; exit 1; }
@@ -30,8 +35,7 @@ upstream:
   version: ${VERSION}
   commit: ${COMMIT}
   license: TODO   # ADR-002 rule 1: Apache-2.0/MIT/BSD, else legal sign-off
-build:
-  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+$(cat "$TEMPLATES/build.yaml")
 test:
   command: []   # TODO arguments that make the image start and exit 0, e.g. ["--help"]
 smoke:
@@ -45,12 +49,11 @@ consumers: []
 EOF
 
 # The Containerfile comes from a template, not from another image.
-TEMPLATE="$(dirname "$0")/templates/go/Containerfile"
-[ -f "$TEMPLATE" ] || { echo "template $TEMPLATE not found"; exit 1; }
+TEMPLATE="$TEMPLATES/Containerfile"
 sed -e "s#__NAME__#${NAME}#g" -e "s#__REPO__#${REPO}#g" \
     -e "s#__VERSION__#${VERSION}#g" -e "s#__COMMIT__#${COMMIT}#g" \
   "$TEMPLATE" > "$DIR/Containerfile"
 echo "Scaffolded $DIR (${VERSION} @ ${COMMIT})."
 echo "Now fill in every TODO in $DIR/image.yaml and $DIR/Containerfile:"
-echo "  licence, tags, test.command, smoke (port and path), GO_TAG (match upstream's go.mod), main package path and ldflags, labels, /licenses files, build.prefetch."
+echo "  licence, tags, test.command, smoke (port and path), the toolchain tag (GO_TAG or RUST_TAG, as upstream builds), main package or binary and build flags, labels, /licenses files, build.prefetch."
 echo "Then run: make verify"
