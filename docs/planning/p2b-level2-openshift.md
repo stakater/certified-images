@@ -329,9 +329,17 @@ section above, this wins.
   so their tests need `escalate`, `bind` and webhook create. On a cluster that
   runs nothing else, that is cluster-admin in all but name; a long
   hand-written role buys little.
-- **What.** `deploy/openshift-runner/rbac.yaml` is now the ServiceAccount
-  `certified-images-runner` and one ClusterRoleBinding of it to
-  `cluster-admin`. The scoped ClusterRole and the Role in `default` are gone.
+- **What.** `deploy/openshift-runner/rbac.yaml` is now one ClusterRoleBinding,
+  `hardened-images-runner-cluster-admin`, of the ServiceAccount the runner
+  actually runs as, `hardened-images-runner` in
+  `stakater-actions-runner-controller` (read from a run's log, 2026-12-04;
+  the `certified-images-runner` name above was a guess and is wrong), to
+  `cluster-admin`. The file does not create that ServiceAccount: the runner
+  scale set owns it, and a second owner could fight over it or delete it
+  with the file. The scoped ClusterRole and the Role in `default` are gone.
+  The binding carries `stakater.com/runner-infra: "true"`, which the smoke
+  sweep never labels or deletes (the sweep deleted the runner's own
+  ClusterRole on 2026-12-04; its fix is a separate PR).
   `tests/run.sh` ("openshift-runner RBAC") now rejects a second binding to
   cluster-admin, any binding to admin or edit, any binding of another subject,
   and a binding without a comment above it. The rules on the workflows (no
@@ -344,12 +352,11 @@ section above, this wins.
   longer apply; the fixed-UID and `fsGroup: 0` cases still do.
 - **Condition.** If anything else ever runs on that cluster, go back to
   scoped rights (the file as of ADR-007 rev 4) before it arrives.
-- **Human step.** The owner had already applied the scoped file from #186.
-  Confirm the runner's ServiceAccount name and namespace (⚠️ both unconfirmed:
-  a ClusterRole `hardened-images-runner`, not from this repository, appeared
-  on the cluster on 2026-12-04, so the runner may run under another name),
-  correct the file if they differ, re-apply
-  with `oc apply -f deploy/openshift-runner/rbac.yaml` (the new binding is
-  `certified-images-runner-cluster-admin`), and delete what `apply` leaves
-  behind: ClusterRole and ClusterRoleBinding `certified-images-runner`, and
-  Role and RoleBinding `certified-images-runner-api-endpoints` in `default`.
+- **Human step.** The owner applies it:
+  `oc apply -f deploy/openshift-runner/rbac.yaml`. Then delete the earlier
+  objects it replaces, if present: from #186, ClusterRole and
+  ClusterRoleBinding `certified-images-runner`, Role and RoleBinding
+  `certified-images-runner-api-endpoints` in `default`, and the
+  ServiceAccount `certified-images-runner` (nothing runs as it); and the
+  hand-applied ClusterRole `hardened-images-runner` with its binding, once
+  the cluster-admin binding is in place.

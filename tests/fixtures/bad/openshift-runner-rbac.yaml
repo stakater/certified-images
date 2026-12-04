@@ -1,10 +1,4 @@
 # Wrong for the OpenShift runner on purpose: tests/run.sh must reject it.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: certified-images-runner
-  namespace: certified-images-runner
----
 # A second binding of the runner to cluster-admin.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -16,8 +10,8 @@ roleRef:
   name: cluster-admin
 subjects:
   - kind: ServiceAccount
-    name: certified-images-runner
-    namespace: certified-images-runner
+    name: hardened-images-runner
+    namespace: stakater-actions-runner-controller
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -30,7 +24,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: someone-else
-    namespace: certified-images-runner
+    namespace: stakater-actions-runner-controller
 ---
 # The runner bound to admin as well.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -44,5 +38,5 @@ roleRef:
   name: admin
 subjects:
   - kind: ServiceAccount
-    name: certified-images-runner
-    namespace: certified-images-runner
+    name: hardened-images-runner
+    namespace: stakater-actions-runner-controller

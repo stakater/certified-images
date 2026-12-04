@@ -5,21 +5,14 @@
 #
 #   oc apply -f deploy/openshift-runner/rbac.yaml
 #
+# The runner runs as system:serviceaccount:stakater-actions-runner-controller:hardened-images-runner
+# (read from a run's log, 2026-12-04). That ServiceAccount belongs to the
+# runner scale set, which creates it, so this file does not: it only binds it.
+#
 # tests/run.sh ("openshift-runner RBAC") rejects any other binding to
 # cluster-admin, admin or edit, any binding of another subject, and a binding
 # without a comment.
 #
-# ⚠️ The runner's namespace below is a guess: set it to the namespace the
-# runner pods (and the service account named in the runner scale set) run in.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: certified-images-runner
-  namespace: certified-images-runner
-  labels:
-    # The smoke sweep never labels or deletes an object carrying this label.
-    stakater.com/runner-infra: "true"
----
 # cluster-admin, by the owner's decision of 2026-12-04 (ADR-007 rev 5). About
 # ten images (Crossplane and its xpkg packages, kcp-operator, cloudnative-pg)
 # install their own ClusterRoles and webhooks, so their tests need escalate,
@@ -33,7 +26,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: certified-images-runner-cluster-admin
+  name: hardened-images-runner-cluster-admin
   labels:
     # The smoke sweep never labels or deletes an object carrying this label.
     stakater.com/runner-infra: "true"
@@ -43,5 +36,5 @@ roleRef:
   name: cluster-admin
 subjects:
   - kind: ServiceAccount
-    name: certified-images-runner
-    namespace: certified-images-runner
+    name: hardened-images-runner
+    namespace: stakater-actions-runner-controller

@@ -1893,10 +1893,10 @@ runner_rbac() { # <file>
     echo "$f: not YAML"
     return 1
   }
-  # Every binding binds the runner's service account, and nothing else.
-  out=$(jq -r '([.[] | select(.kind == "ServiceAccount" and .metadata.name == "certified-images-runner")][0].metadata.namespace // "") as $ns
-    | .[] | select(.roleRef) | .metadata.name as $b | (.subjects // [])[]
-    | select(.kind != "ServiceAccount" or .name != "certified-images-runner" or .namespace != $ns)
+  # Every binding binds the runner's service account (the identity the runner
+  # runs as, read from a run's log on 2026-12-04), and nothing else.
+  out=$(jq -r '.[] | select(.roleRef) | .metadata.name as $b | (.subjects // [])[]
+    | select(.kind != "ServiceAccount" or .name != "hardened-images-runner" or .namespace != "stakater-actions-runner-controller")
     | "binding \($b) binds \(.name) (\(.kind)), not the runner'"'"'s service account"' <<<"$json")
   if [ -n "$out" ]; then
     printf '%s\n' "$out" | sed "s|^|$f: |"
