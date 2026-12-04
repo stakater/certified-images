@@ -173,6 +173,19 @@ Read on 2026-12-03.
 
 **What we add:** the published digest's daily re-tests in the same history as its publish run, and the platform of every run on the public catalogue.
 
+## 14. Hardened Actions (added 2026-12-04, Jira SA-9816)
+Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
+
+| Source | What it says | What we copy |
+|---|---|---|
+| zizmor, "Audit Rules" (docs.zizmor.sh/audits/) ✅ | Static audits of workflows; `--offline` runs those that need no GitHub API; inline `# zizmor: ignore[<audit>]`; the `self-repository` audit asks for GitHub's `$/` syntax (July 2026) | `make lint-workflows-security` with `--offline`, default persona; ignores only with a reason on the line |
+| ossf/scorecard-action README, and the `scorecard-analysis.yml` workflow in ossf/scorecard ✅ | Weekly and on push to the default branch; `permissions: read-all` at the top; the job gets `security-events: write` and `id-token: write`; `publish_results: true`; SARIF to code scanning | `.github/workflows/scorecard.yaml`, nearly verbatim, plus harden-runner first |
+| ossf/scorecard-action's own `zizmor.yml` ✅ | harden-runner first with `egress-policy: audit`, checkout with `persist-credentials: false`, zizmor failing the job on findings | The step order of every job here |
+| step-security/harden-runner README ⚠️ (release v2.24.0 and its commit read with `gh api`; the README's advice to start in audit and move to block is from memory, not re-read today) | First step of a job; `audit` records egress, `block` enforces `allowed-endpoints` | `audit` everywhere first; `block` is a later story |
+| GitHub, "Security hardening for GitHub Actions" ⚠️ (not re-read today) | Pin actions by full SHA; least-privilege `GITHUB_TOKEN` | The pin and permissions rules in `tests/run.sh` |
+
+**What we add:** each rule is a check in `make verify` with a fixture that breaks it, so a later workflow cannot quietly drop below the bar.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

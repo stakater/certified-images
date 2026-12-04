@@ -161,7 +161,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 
 | Level | Checks | Tools |
 |---|---|---|
-| Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint |
+| Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
 | Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
 | Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |

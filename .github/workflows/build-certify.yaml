@@ -35,6 +35,16 @@ on:
         required: false
         type: boolean
         default: false
+    # Named, not inherited: the pipeline sees only the secrets it uses. All
+    # optional: a pull-request run has none, and a missing one is reported
+    # by the step that needs it.
+    secrets:
+      RH_PYXIS_TOKEN:
+        required: false
+      RH_REGISTRY_KEYS:
+        required: false
+      SLACK_WEBHOOK_URL:
+        required: false
 
 # bash, named explicitly, runs with pipefail. The default shell does not, and
 # then a failure on the left of a pipe is silently ignored.
@@ -54,6 +64,9 @@ jobs:
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false

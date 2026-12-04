@@ -27,8 +27,12 @@ on:
       - site/**
       - scripts/site-data.sh
       - .github/workflows/site.yaml
-  workflow_run:
+  # Safe use of workflow_run: publish runs only on main (push or by hand),
+  # never for a pull request, and this workflow checks out main and downloads
+  # nothing from the run that triggered it.
+  workflow_run: # zizmor: ignore[dangerous-triggers] triggered only by publish on main; no code or artifact of the triggering run is used
     workflows: [publish]
+    branches: [main]
     types: [completed]
   schedule:
     - cron: "47 6 * * *" # 06:47 UTC every day, after the 05:17 re-scan
@@ -56,6 +60,9 @@ jobs:
       issues: read # the daily re-scan's open findings
       attestations: read # whether each release's provenance verifies
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -92,11 +99,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      pages: write # deploy to GitHub Pages
+      id-token: write # Pages verifies the deployment with an OIDC token
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
