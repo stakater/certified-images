@@ -33,7 +33,8 @@ flowchart LR
 | Checks for every image | `PATH` is safe; no password hashes; no setuid files beyond the base's; nothing left behind by the build; the binary reports the pinned version (rule 22); a configuration that does not exist is refused with a message (rule 23, where the image takes one) | `scripts/check-hygiene.sh`, `test-image.sh` | Docker Official Images `globalTests`, Hummingbird, dockle |
 | Smoke | The image runs as a pod under **restricted** pod security, as an arbitrary UID in group 0 (as OpenShift runs it), with a read-only root filesystem and no capabilities, and **with no route to the internet**; it becomes Ready and answers; it stops within 15 seconds when deleted | `scripts/smoke-test.sh`, `smoke/deploy.sh` per image | Chainguard (restricted). No internet: ours, no vendor we read does it |
 | Functional | What the image is for: its main jobs, each checked, and a **control** that would pass if the image did nothing | `images/<name>/functional/test.sh` (required, rule 21) | Hummingbird `tests-*.yml`, Docker `tests/<name>/run.sh` |
-| Upgrade | The newest published release runs with its data on a persistent volume, then this build takes over the same volume: the data and the API still work. Upgrading to an image that does nothing must fail | `images/<name>/functional/upgrade.bats`, run by `scripts/smoke-test.sh` (etcd-wrapper first) | OpenShift CI upgrade jobs |
+| Mutation | The functional test passes a second time on the image (it does not depend on a clean namespace), then **fails** when the image is replaced by one that does nothing | `scripts/smoke-test.sh` | Ours: mutation testing, and Kubernetes' rule that e2e tests are re-runnable |
+| Upgrade | The newest published release runs with its data on a persistent volume, then this build takes over the same volume: the data and the API still work. Upgrading to an image that does nothing must fail | `images/<name>/functional/upgrade.bats`, run by `scripts/smoke-test.sh` (etcd-wrapper, openbao, dex, prometheus, netbird-management) | OpenShift CI upgrade jobs |
 | Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
 | Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
@@ -42,8 +43,8 @@ flowchart LR
 
 ## How a test is written
 
-There is no test framework. A test is a bash script that uses `kubectl` and
-`jq`, on a throwaway kind cluster, in its own namespace. This is a
+A test is a bats file of named cases with bash bodies that use `kubectl` and
+`jq`, on a throwaway kind cluster, in its own namespace (see "Two tiers"). This is a
 deliberate copy: Red Hat's Hummingbird and Docker Official Images both
 write their per-image tests as shell. Hummingbird names each case in a YAML
 file whose body is bash; Docker has one `run.sh` per image.
@@ -75,11 +76,11 @@ every rule once and checks that it fails (`make verify`, 476 checks).
 
 ## Two tiers (ADR-010 decision 10, chosen 2026-12-03)
 
-- **Per image: bats-core.** New functional tests are `functional/test.bats`,
+- **Per image: bats-core.** Every functional test is `functional/test.bats`,
   run by `functional/test.sh` through `scripts/bats.sh` (bats from the pinned
   `bats/bats` image). Named cases, assertions that show expected and actual,
-  JUnit per run, `--abort` at the first failure. Existing bash tests move to
-  bats when next changed. pushgateway and cloudnative-pg are the examples.
+  JUnit per run, `--abort` at the first failure. All 23 were converted on
+  2026-12-03 (#158 to #161); pushgateway and cloudnative-pg were the first.
 - **Payload and upgrade: Go with `sigs.k8s.io/e2e-framework`**, in
   `tests/e2e`, run by `make e2e` (`scripts/e2e.sh`: a throwaway kind cluster,
   `go test` in the pinned Go image) and nightly in CI (`e2e.yaml`). Images come
@@ -98,20 +99,17 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   leader, mutual TLS, snapshot and restore, authentication). Only
   Prometheus, Dex and NetBird management are shown to keep their data
   through a restart and a kill.
-- **Upgrades.** Only etcd-wrapper has a release-to-release upgrade test
-  so far (`functional/upgrade.bats`); openbao, prometheus, dex and NetBird
-  management are next. Product upgrades: CloudNativePG and NetBird, in
+- **Upgrades.** Five images have a release-to-release upgrade test
+  (`functional/upgrade.bats`: etcd-wrapper, openbao, dex, prometheus, NetBird
+  management). Their previous releases are the same upstream version as the
+  new build so far, so an upgrade across upstream versions is first proven at
+  the next version bump. Product upgrades: CloudNativePG and NetBird, in
   `tests/e2e`.
 - **Upstream's chart with our image.** Done for Crossplane only.
 - **The product.** No SCO or MTO install has run end to end on our images
   (ADR-010 §6 planned it).
 - **OpenShift.** Everything runs on kind. "Passes the smoke test under
   restricted pod security" is what we may say, not "works on OpenShift".
-- **The mutation check can pass for the wrong reason.** It re-runs a test
-  in the same namespace, with the first run's objects still there. For
-  kubectl and crossplane the re-run fails on those leftovers ("already
-  exists"), not because the image does nothing (found 2026-12-03 converting
-  them to bats).
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.
