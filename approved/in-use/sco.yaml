@@ -282,7 +282,7 @@ images:
   - reference: quay.io/redhat-cop/kube-rbac-proxy:v0.11.0
     usedBy: cert-utils, group-sync and volume-expander charts (sidecar for metrics)
     group: rebuild
-    decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Or drop the sidecar if nothing scrapes those metrics
+    decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Needed for group-sync-operator (#121); the other two operators fail admission (#126, #127)
     tracking: "hardened-images#134, SA-9835"
   - reference: quay.io/openshift/origin-oauth-proxy
     usedBy: rh-openshift-alertmanager chart (untagged)
