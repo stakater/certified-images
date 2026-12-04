@@ -100,8 +100,10 @@ manifests=$(helm template cert-manager "$chart" --namespace "$NS" \
   kubectl create --dry-run=client -o json -f -) || die "could not render upstream's chart"
 # The component under test: the arbitrary UID in group 0, and no route to the
 # internet, from before its first start.
-manifests=$(jq --arg c "$COMPONENT" --arg uid "$uid" --arg init "$init" '
-  .items |= map(if .kind == "Deployment" and .metadata.labels["app.kubernetes.io/component"] == $c then
+# kubectl prints one JSON object per manifest, not a List: gather them into one.
+manifests=$(jq -s --arg c "$COMPONENT" --arg uid "$uid" --arg init "$init" '
+  { apiVersion: "v1", kind: "List", items: . }
+  | .items |= map(if .kind == "Deployment" and .metadata.labels["app.kubernetes.io/component"] == $c then
     .spec.template.metadata.labels["stakater.com/no-internet"] = "true"
     | .spec.template.spec.securityContext += (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)
     | .spec.template.spec.initContainers = (if $init == "" then [] else [ $init | fromjson ] end)
