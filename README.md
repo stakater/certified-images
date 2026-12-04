@@ -54,7 +54,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 24 of 26 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 28 of 30 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
@@ -87,6 +87,8 @@ Images:
 | `plugin-barman-cloud` | cloudnative-pg/plugin-barman-cloud: the plugin's operator-side image (Go). Tested backing up and restoring a database on our CloudNativePG. **Not built: its sidecar image** (Python), which comes from upstream until story Y.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/plugin-barman-cloud`, public by declaration; nothing published yet | No component yet |
 | `kubectl` | kubernetes/kubernetes: kubectl with bash and the usual text tools, for SCO's jobs (in place of `oc`, which needs a Red Hat login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kubectl`, public by declaration; nothing published yet | No component yet |
 | `kube-rbac-proxy` | kube-rbac-proxy/kube-rbac-proxy: the RBAC-checking HTTPS proxy SCO runs as the metrics sidecar of group-sync-operator (in place of Red Hat's, which needs a login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kube-rbac-proxy`, public by declaration; nothing published yet | No component yet |
+| `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
+| `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
