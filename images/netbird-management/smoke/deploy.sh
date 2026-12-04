@@ -14,18 +14,25 @@
 #
 # Passes when the pod is Ready, which means the server answers /api/instance,
 # and has not restarted.
+#
+# For the upgrade test (functional/upgrade.bats, T.2 step 2): NETBIRD_SMOKE_NAME
+# names the pod (default management), its Secret <name>-config and its claim
+# <name>-data. A Secret that already exists is kept, so a second pod from
+# another image finds the same encryption key with the same data.
 set -euo pipefail
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
+NAME=${NETBIRD_SMOKE_NAME:-management}
 
 # The key that encrypts fields of the database: 32 random bytes, made here and
 # used only for this test.
 key=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
 
-jq -n --arg key "$key" '{
+kubectl -n "$NS" get secret "$NAME-config" >/dev/null 2>&1 ||
+  jq -n --arg key "$key" '{
   Stuns: [],
   Relay: { Addresses: ["rel://relay.smoke.invalid:8443"], CredentialsTTL: "24h", Secret: "smoke-test-only" },
   Signal: { Proto: "http", URI: "signal.smoke.invalid:10000" },
@@ -33,18 +40,18 @@ jq -n --arg key "$key" '{
   DataStoreEncryptionKey: $key,
   StoreConfig: { Engine: "sqlite" },
   EmbeddedIdP: { Enabled: true, Issuer: "http://127.0.0.1:8080/oauth2", DashboardRedirectURIs: ["http://127.0.0.1/nb-auth"] }
-}' | kubectl -n "$NS" create secret generic management-config --from-file=management.json=/dev/stdin >/dev/null
+}' | kubectl -n "$NS" create secret generic "$NAME-config" --from-file=management.json=/dev/stdin >/dev/null
 
 # The image starts only once the pod has no route to the internet
 # (scripts/smoke-test.sh hands over the init container that waits for that).
 init=${TEST_NO_INTERNET_INIT:-}
 # The data directory is a volume that outlives the pod, so the functional test
 # can stop the server, start it again and ask for what it stored before.
-kubectl -n "$NS" apply -f - >/dev/null <<'YAML'
+kubectl -n "$NS" apply -f - >/dev/null <<YAML
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: management-data
+  name: $NAME-data
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -52,9 +59,9 @@ spec:
       storage: 1Gi
 YAML
 
-jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
+jq -n --arg name "$NAME" --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
   apiVersion: "v1", kind: "Pod",
-  metadata: { name: "management", labels: { "app.kubernetes.io/name": "netbird-management", "stakater.com/no-internet": "true" } },
+  metadata: { name: $name, labels: { "app.kubernetes.io/name": "netbird-management", "stakater.com/no-internet": "true" } },
   spec: {
     restartPolicy: "Never",
     automountServiceAccountToken: false,
@@ -72,8 +79,8 @@ jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ];
       volumeMounts: [ { name: "config", mountPath: "/etc/netbird", readOnly: true },
                       { name: "data", mountPath: "/var/lib/netbird" } ]
     } ],
-    volumes: [ { name: "config", secret: { secretName: "management-config" } },
-               { name: "data", persistentVolumeClaim: { claimName: "management-data" } } ]
+    volumes: [ { name: "config", secret: { secretName: ($name + "-config") } },
+               { name: "data", persistentVolumeClaim: { claimName: ($name + "-data") } } ]
   }
 }' | kubectl -n "$NS" apply -f - >/dev/null
 echo "ok   - pod admitted under restricted pod security"
@@ -81,25 +88,25 @@ echo "ok   - pod admitted under restricted pod security"
 # Poll, so a container that exits is reported at once and not after the timeout.
 deadline=$(($(date +%s) + TIMEOUT * 2))
 while :; do
-  ready=$(kubectl -n "$NS" get pod management -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
-  phase=$(kubectl -n "$NS" get pod management -o jsonpath='{.status.phase}' 2>/dev/null || true)
+  ready=$(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+  phase=$(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.phase}' 2>/dev/null || true)
   [ "$ready" = "True" ] && break
   case "$phase" in Failed | Succeeded)
     echo "deploy: the management server exited before becoming ready (phase $phase)" >&2
-    kubectl -n "$NS" logs management --tail=20 >&2 || true
+    kubectl -n "$NS" logs "$NAME" --tail=20 >&2 || true
     exit 1
     ;;
   esac
   if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "deploy: the management server did not answer /api/instance within $((TIMEOUT * 2))s" >&2
-    kubectl -n "$NS" logs management --tail=20 >&2 || true
+    kubectl -n "$NS" logs "$NAME" --tail=20 >&2 || true
     exit 1
   fi
   sleep 3
 done
 echo "ok   - the management server answers /api/instance (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities)"
 
-restarts=$(kubectl -n "$NS" get pod management -o jsonpath='{.status.containerStatuses[0].restartCount}')
+restarts=$(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.containerStatuses[0].restartCount}')
 [ "$restarts" = "0" ] || {
   echo "deploy: the management server restarted ($restarts)" >&2
   exit 1

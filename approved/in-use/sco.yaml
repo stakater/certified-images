@@ -148,7 +148,7 @@ images:
   - reference: ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.15.1
     usedBy: cloudnative-postgres-operator chart (PostgreSQL backup and restore)
     group: rebuild
-    decision: rebuild in the factory. The plugin is Go; its sidecar is Python with native packages and needs a story of its own
+    decision: rebuild in the factory. The plugin (Go, v0.16.0) is images/plugin-barman-cloud; its sidecar (upstream's plugin-barman-cloud-sidecar, injected into every PostgreSQL pod) is Python with native packages and is story Y.1 (Draft)
     tracking: "hardened-images#118, SA-9827"
   - reference: quay.io/openbao/openbao:2.7.2
     usedBy: openbao chart

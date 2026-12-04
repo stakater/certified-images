@@ -14,6 +14,11 @@
 # access: member lease renewal is switched off.
 #
 # Passes when both containers are ready and neither has restarted.
+#
+# For the upgrade test (functional/upgrade.bats, T.2 step 2): ETCD_SMOKE_NAME
+# names the pod (default etcd-smoke), and ETCD_DATA_CLAIM, if set, keeps the
+# data on that PersistentVolumeClaim instead of an emptyDir, so a second pod
+# from another image finds it.
 set -euo pipefail
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
@@ -21,7 +26,8 @@ IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
 PEER=europe-docker.pkg.dev/gardener-project/public/gardener/etcdbrctl:v0.45.3@sha256:e33dd5c575a244819ff74a6bafdcd6022214b06833aab0eeb6e170978f00c82e
-NAME=etcd-smoke
+NAME=${ETCD_SMOKE_NAME:-etcd-smoke}
+CLAIM=${ETCD_DATA_CLAIM:-}
 
 kubectl -n "$NS" apply -f - >/dev/null <<YAML
 apiVersion: v1
@@ -70,7 +76,7 @@ YAML
 # (scripts/smoke-test.sh hands over the init container that waits for that).
 init=${TEST_NO_INTERNET_INIT:-}
 init_list=$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)
-jq -n --arg name "$NAME" --arg etcd "$IMAGE" --arg br "$PEER" --arg uid "$uid" --argjson init "$init_list" '
+jq -n --arg name "$NAME" --arg etcd "$IMAGE" --arg br "$PEER" --arg uid "$uid" --arg claim "$CLAIM" --argjson init "$init_list" '
   { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } as $sc |
   { apiVersion: "v1", kind: "Pod",
     metadata: { name: ($name + "-0"), labels: { "app.kubernetes.io/name": $name, "stakater.com/no-internet": "true" } },
@@ -108,7 +114,7 @@ jq -n --arg name "$NAME" --arg etcd "$IMAGE" --arg br "$PEER" --arg uid "$uid" -
           volumeMounts: [ { name: "data", mountPath: "/var/etcd/data" }, { name: "config", mountPath: "/var/etcd/config/" },
                           { name: "br-home", mountPath: "/home/nonroot" } ] }
       ],
-      volumes: [ { name: "data", emptyDir: {} }, { name: "etcd-home", emptyDir: {} }, { name: "br-home", emptyDir: {} },
+      volumes: [ (if $claim == "" then { name: "data", emptyDir: {} } else { name: "data", persistentVolumeClaim: { claimName: $claim } } end), { name: "etcd-home", emptyDir: {} }, { name: "br-home", emptyDir: {} },
                  { name: "config", configMap: { name: ($name + "-config") } } ]
     } }' | kubectl -n "$NS" apply -f - >/dev/null
 echo "ok   - pod admitted under restricted pod security"

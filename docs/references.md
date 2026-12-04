@@ -138,6 +138,7 @@ Not found at any vendor: running upstream's full end-to-end suite against each r
 - **Kubernetes image promoter** (`kubernetes/k8s.io`, source read ✅ 2026-12-02). What may be served from `registry.k8s.io` is a YAML file per project, `registry.k8s.io/images/<project>/images.yaml`: one entry per image `name`, with a `dmap` from digest to the tags it carries. An `OWNERS` file beside it names who may approve a change. The promoter copies only what the file lists. **Copied:** the file per entry with a digest map, digests as the thing approved, changes by reviewed PR.
 - **Iron Bank** (§1): images are allowed on Platform One only once they are in its registry, after review. **Copied:** one place that is the answer to "is this allowed", which every consumer reads.
 - **Not copied:** the promoter's copying of images. Our list approves addresses that already exist (Red Hat's, the factory's, Stakater's own); mirroring is SA-9626.
+- **`kpromo pr`** (the promoter's tools, `kubernetes-sigs/promo-tools`; ⚠️ known, not re-read on 2026-12-04: read `cmd/kpromo/cmd/pr` to verify): opens the pull request that adds a new image digest to a project's `images.yaml`, which `OWNERS` then approve. **Copied (story A.2):** a tool writes the new digest into the list and a reviewed pull request approves it; ours is `scripts/approved-add.sh`, run by the publish workflow.
 
 ## 12. Test harnesses, compared (added 2026-12-03, story T.2)
 Read on 2026-12-03 (GitHub API: licence, stars, last push and release; source or docs read where marked ✅).
@@ -172,6 +173,19 @@ Read on 2026-12-03.
 ⚠️ Not verified: where Prow puts JUnit files (`artifacts/junit_*.xml` is common usage, not read in these pages). We keep cases as JSON from the test lines and leave JUnit in the run's evidence artifact.
 
 **What we add:** the published digest's daily re-tests in the same history as its publish run, and the platform of every run on the public catalogue.
+
+## 14. Hardened Actions (added 2026-12-04, Jira SA-9816)
+Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
+
+| Source | What it says | What we copy |
+|---|---|---|
+| zizmor, "Audit Rules" (docs.zizmor.sh/audits/) ✅ | Static audits of workflows; `--offline` runs those that need no GitHub API; inline `# zizmor: ignore[<audit>]`; the `self-repository` audit asks for GitHub's `$/` syntax (July 2026) | `make lint-workflows-security` with `--offline`, default persona; ignores only with a reason on the line |
+| ossf/scorecard-action README, and the `scorecard-analysis.yml` workflow in ossf/scorecard ✅ | Weekly and on push to the default branch; `permissions: read-all` at the top; the job gets `security-events: write` and `id-token: write`; `publish_results: true`; SARIF to code scanning | `.github/workflows/scorecard.yaml`, nearly verbatim, plus harden-runner first |
+| ossf/scorecard-action's own `zizmor.yml` ✅ | harden-runner first with `egress-policy: audit`, checkout with `persist-credentials: false`, zizmor failing the job on findings | The step order of every job here |
+| step-security/harden-runner README ⚠️ (release v2.24.0 and its commit read with `gh api`; the README's advice to start in audit and move to block is from memory, not re-read today) | First step of a job; `audit` records egress, `block` enforces `allowed-endpoints` | `audit` everywhere first; `block` is a later story |
+| GitHub, "Security hardening for GitHub Actions" ⚠️ (not re-read today) | Pin actions by full SHA; least-privilege `GITHUB_TOKEN` | The pin and permissions rules in `tests/run.sh` |
+
+**What we add:** each rule is a check in `make verify` with a fixture that breaks it, so a later workflow cannot quietly drop below the bar.
 
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.

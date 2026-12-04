@@ -72,6 +72,7 @@ Images:
 | `provider-vault` | upbound/provider-vault, a Crossplane provider for Vault and OpenBao (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-vault`, public by declaration; nothing published yet | No component yet |
 | `function-kcl` | crossplane-contrib/function-kcl **and** kcl-lang/kcl: the function (Go) and its KCL engine (Rust), both built here (**Crossplane package**, `kind: xpkg`; story K.1) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-kcl`, public by declaration; nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
+| `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
 | `opencost` | opencost/opencost | Yes | `ghcr.io/stakater/ubi/opencost`, public by declaration | Submitted 2026-11-27: `v1.121.5-6` is on Red Hat's registry, signed, certification in progress. Not published until export approval; then `registry.connect.redhat.com/stakater/opencost` |
 | `dex` | dexidp/dex | Yes | `ghcr.io/stakater/ubi/dex`, public by declaration | No component yet |
 | `kube-state-metrics` | kubernetes/kube-state-metrics | Yes | `ghcr.io/stakater/ubi/kube-state-metrics`, public by declaration | No component yet |
@@ -83,6 +84,7 @@ Images:
 | `kcp` | kcp-dev/kcp (server, front proxy, virtual workspaces, cache server; no kubectl) | Yes | `ghcr.io/stakater/ubi/kcp`, public by declaration | No component yet |
 | `kcp-operator` | kcp-dev/kcp-operator: deploys kcp (our `kcp` image) from RootShard resources. ⚠️ The kcp pods it makes do not meet restricted pod security (see its `image.yaml`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kcp-operator`, public by declaration | No component yet |
 | `cloudnative-pg` | cloudnative-pg/cloudnative-pg: the PostgreSQL operator. Tested running Red Hat's hardened PostgreSQL 18.7 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cloudnative-pg`, public by declaration; nothing published yet | No component yet |
+| `plugin-barman-cloud` | cloudnative-pg/plugin-barman-cloud: the plugin's operator-side image (Go). Tested backing up and restoring a database on our CloudNativePG. **Not built: its sidecar image** (Python), which comes from upstream until story Y.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/plugin-barman-cloud`, public by declaration; nothing published yet | No component yet |
 | `kubectl` | kubernetes/kubernetes: kubectl with bash and the usual text tools, for SCO's jobs (in place of `oc`, which needs a Red Hat login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kubectl`, public by declaration; nothing published yet | No component yet |
 | `kube-rbac-proxy` | kube-rbac-proxy/kube-rbac-proxy: the RBAC-checking HTTPS proxy SCO runs as the metrics sidecar of group-sync-operator (in place of Red Hat's, which needs a login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kube-rbac-proxy`, public by declaration; nothing published yet | No component yet |
 
@@ -322,6 +324,7 @@ stacks/<name>/                  # images that only work together: the list, and 
 site/                           # the public catalogue site's pages; scripts/site-data.sh generates its data
 approved/images.yaml            # the approved list: which image digests Stakater products may use (ADR-011)
 approved/in-use/<product>.yaml  # what a product runs today, and the approved entry each image moves to
+scripts/approved-add.sh         # adds a published factory digest to the list; publish.yaml's approve job opens the PR (story A.2)
 scripts/                        # one script per pipeline step; the same scripts run locally and in CI
 scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
@@ -373,6 +376,8 @@ On a merge to `main` that touches an image (`publish.yaml`), the same job contin
 13. **Sign and attest** that reference, then **submit**.
 
 If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the run says what is missing and stops after stage 1.
+
+**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh` and opens one pull request, on `auto/approved-<run id>`. A person reviews and merges it (ADR-011, story A.2).
 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 

@@ -1,0 +1,68 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04 (issue #121):
+#   (a) no Red Hat image: Red Hat's catalog lists no repository matching
+#       "group-sync" (catalog API, 2026-12-04), it is not in Red Hat Hardened
+#       Images (checked 2026-12-02, issue #121), and upstream is the Red Hat
+#       Community of Practice, not a supported Red Hat product;
+#   (b) Apache-2.0: LICENSE at v0.1.3, one module, no other licence in the tree
+#       it builds;
+#   (c) maintained: v0.1.3 released 2026-12-01;
+#   (d) SCO deploys it (it runs quay.io/redhat-cop/group-sync-operator:v0.0.31).
+# Upstream commits go.sum (ADR-003).
+#
+# Its chart also runs kube-rbac-proxy as a sidecar in front of the metrics.
+# That is not part of this image (issue #134).
+kind: container
+name: group-sync-operator
+displayName: Stakater build of the group sync operator
+summary: "group-sync-operator rebuilt from source on Red Hat UBI"
+description: >-
+  The group sync operator synchronises groups and their members from an identity provider (Keycloak, LDAP, Azure, GitHub, GitLab, Okta, IBM Security Verify) into OpenShift Group resources, on a schedule. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [group-sync-operator, operator, groups, identity, keycloak, ldap, openshift]
+
+upstream:
+  repo: https://github.com/redhat-cop/group-sync-operator
+  # renovate: datasource=github-tags depName=redhat-cop/group-sync-operator
+  version: v0.1.3
+  commit: 20edb8369f7ffda331e10cc922baff05bc9116c8   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose:
+#   - USER 1001 in place of 65532. The binary's path (/manager) and the
+#     entrypoint are the same.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream's build compiles no version into the binary and it has no
+      version flag (looked at v0.1.3, 2026-12-04).
+  badConfig:
+    command: ["--kubeconfig=/no/such/kubeconfig"]
+    message: "unable to get kubeconfig.*/no/such/kubeconfig"
+
+# Smoke test: it needs its CRD, OpenShift's Group CRD (kind has no OpenShift
+# API) and RBAC, so it deploys itself (smoke/deploy.sh), all from the pinned
+# upstream source. functional/test.sh then runs a Keycloak (KEYCLOAK_IMAGE in
+# tools.env) and has the operator sync its groups into Group resources.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of Apache-2.0 software on UBI, which SCO on vanilla
+# Kubernetes must pull without a login.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (issue #121)

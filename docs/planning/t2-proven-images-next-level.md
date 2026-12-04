@@ -91,8 +91,16 @@ test in the same deploy. Reference: none found at the vendors; mutation
 testing generally. Risk: some tests need the image to start before the
 control; those get a documented stand-in per image.
 
-**Step 2. Upgrade tests.** `images/<name>/functional/upgrade.sh` (or the
-chosen harness's equivalent), run when an image already has a published
+**Step 2. Upgrade tests.** 🔨 Built 2026-12-03 (mechanism, and etcd-wrapper
+first): `images/<name>/functional/upgrade.bats`, run by
+`scripts/smoke-test.sh` with `TEST_PREVIOUS_IMAGE` (the newest published
+release of any version, `scripts/previous-release.sh`) and the new build as
+`TEST_IMAGE`; then again with the do-nothing stand-in as the new image, which
+must fail. The test deploys the previous release itself on a persistent
+volume. Release-to-release upgrades are per image, in bats, in the PR
+pipeline where the new build exists; product upgrades (SCO's versions to the
+factory's) stay in the Go tier (`tests/e2e`). Originally:
+`images/<name>/functional/upgrade.sh`, run when an image already has a published
 release: deploy the previous published digest, put data in through its API,
 replace it with the new build, require the data and the API to still work.
 First: netbird-management (SCO moves 0.46 to 0.84), cloudnative-pg, openbao,
