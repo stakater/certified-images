@@ -1,0 +1,34 @@
+# Temporary. Proves the self-hosted OpenShift runner works: runs the level 2
+# smoke test against an image that is already published. It builds nothing,
+# pushes nothing and holds no credentials. Delete this branch after the run.
+name: level2-runner-check
+
+on:
+  push:
+    branches: [test/level2-runner-check]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  openshift:
+    name: on OpenShift
+    runs-on: [self-hosted, openshift-smoke]
+    timeout-minutes: 20
+    concurrency:
+      group: openshift-smoke
+      cancel-in-progress: false
+    env:
+      REF: ghcr.io/stakater/ubi/reloader-operator@sha256:7eec46cc6ea8c52be00be54666f4eb6837eacca79aa06da3155ebe8a55d036f1
+      IMAGE_DIR: images/reloader-operator
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Run the published image on OpenShift
+        # The script, not "make": the runner image has no make.
+        run: ENGINE=docker scripts/smoke-openshift.sh "$REF" "$IMAGE_DIR"

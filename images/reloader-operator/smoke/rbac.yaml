@@ -18,6 +18,12 @@ rules:
   - apiGroups: [apps]
     resources: [deployments, daemonsets, statefulsets]
     verbs: [list, get, watch, update, patch]
+  # On OpenShift Reloader finds the DeploymentConfig API and watches it too
+  # (the chart grants this when isOpenshift is set). Without it the manager
+  # never finishes starting its controllers there.
+  - apiGroups: [apps.openshift.io]
+    resources: [deploymentconfigs]
+    verbs: [list, get, watch, update, patch]
   - apiGroups: [batch]
     resources: [cronjobs]
     verbs: [list, get, watch, update, patch]
