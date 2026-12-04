@@ -37,8 +37,9 @@ images:
     tracking: "SA-9858, mto-dependencies-operator#42"
   - reference: quay.io/prometheus-operator/prometheus-config-reloader:v0.85.0
     usedBy: Prometheus server's reload sidecar (on in MTO's Prometheus)
-    group: rebuild
-    decision: rebuild in the factory
+    group: factory
+    target: prometheus-config-reloader
+    decision: the factory's build (v0.95.2-1, published 2026-12-04), by digest; MTO's chart pins upstream's v0.85.0 today, so the move is a chart change in mto-dependencies-operator
     tracking: "hardened-images#153"
   - reference: ghcr.io/stakater/public/dex-config-operator:v0.0.7
     usedBy: Dex Config Operator (dco.yaml sets tag v0.0.7)
