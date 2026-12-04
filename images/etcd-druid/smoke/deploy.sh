@@ -26,12 +26,8 @@ command -v helm >/dev/null || {
   echo "deploy: no chart at $CHART (was the image built here, so that its source is in .ctx/?)" >&2
   exit 1
 }
-case "$IMAGE" in
-  *@*)
-    echo "deploy: a digest reference is not supported yet, got $IMAGE" >&2
-    exit 1
-    ;;
-esac
+# The chart renders <repository>:<tag>, so splitting at the last ":" gives back
+# the reference unchanged, a digest one (repo@sha256:<hex>) as well.
 repository=${IMAGE%:*}
 tag=${IMAGE##*:}
 
