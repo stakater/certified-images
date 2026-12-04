@@ -33,6 +33,8 @@ Don't copy: Brew/OSBS internals (Red Hat-only).
 |---|---|---|
 | Tekton + Tekton Chains + Conforma + Hermeto + Quay; SLSA Build L3 provenance | redhat.com blog "zero CVEs symptom of a larger problem" ✅; konflux SLSA docs ✅ | ADR-007 |
 | (GitHub, not Konflux) Build L3 route on GitHub Actions: artifact attestations generated inside a reusable workflow; verify with `gh attestation verify --signer-workflow` | docs.github.com "Using artifact attestations and reusable workflows to achieve SLSA v1 Build Level 3" ✅ (2026-11-25) | ADR-006, ADR-007 |
+| Integration tests run the built image on a cluster before release. Konflux uses an ephemeral cluster per run; we use one fixed namespace on a long-lived cluster, which is our own difference | konflux-ci.dev integration tests docs ⚠️ cited from the planning doc, page not re-read on 2026-11-30 | `docs/planning/p2b-level2-openshift.md`, `scripts/smoke-openshift.sh` |
+| A fresh project per test run, of which the requester alone is admin: OpenShift's self-provisioning (`ProjectRequest`, the `self-provisioner` role, the default project template binding `admin` to the requester) | OpenShift docs, "Configuring project creation" ⚠️ cited from memory on 2026-12-04, page not re-read; the first run with `deploy/openshift-runner/` applied is the check | `scripts/smoke-test.sh` (SMOKE_PROJECT_REQUEST), `deploy/openshift-runner/` |
 | Hermetic build = prefetch with Hermeto, then build with network off | konflux-ci.dev prefetching docs ✅ | ADR-003 |
 | Conforma (Enterprise Contract) policy gates before release | ⚠️ verify policy bundle names when we migrate | ADR-007/008 |
 

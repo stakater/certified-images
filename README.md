@@ -42,7 +42,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | Pinned source → Hermeto prefetch → offline build | Runs on every PR |
 | Start-up test, SBOMs, CVE gate, preflight dry run | Runs on every PR |
 | **Smoke test as a pod** on a local cluster under restricted pod security | Runs on every PR. An approximation of OpenShift, **not OpenShift** |
-| Smoke test on a real OpenShift cluster, gating promotion to Red Hat | Not built. Needs a cluster and credentials (story P.2b, level 2) |
+| Smoke test on a real OpenShift cluster (level 2), gating promotion to Red Hat, and daily on every published release | The runner exists (inside a cluster dedicated to the factory's tests) and has passed level 2 by hand in one namespace. A fresh project per run, the leftover check and the daily re-test need the RBAC in `deploy/openshift-runner/`, **not yet applied** (story P.2b, level 2) |
 | Release numbering, push, promotion by digest | Rehearsed on every PR against a throwaway local registry |
 | **Staging to GHCR**: push, cosign signature, SBOM attestations, provenance | Works. First run 2026-11-26. Provenance verified from outside CI with `gh attestation verify`; the `cosign verify` commands have not been run yet |
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
@@ -202,7 +202,7 @@ sequenceDiagram
 
 ### What a merge to main runs
 
-The same job as above, then two stages. Staging needs no secrets. The Red Hat stage runs only when the image has a component ID and its secrets exist.
+The same job as above, then two stages. Staging needs no secrets. The Red Hat stage runs only when the image has a component ID and its secrets exist, and it is a separate job: between the two, an `openshift` job runs the staged digest on a real OpenShift cluster, and Red Hat is not reached unless that passes (story P.2b level 2; written, not yet run).
 
 ```mermaid
 sequenceDiagram
@@ -356,7 +356,7 @@ On a pull request, per image:
 
 Two separate jobs prove the checks can fail: a build step cannot reach the network (`make test-hermetic`), and the smoke test rejects an image that writes to its root filesystem or never serves (`make test-smoke`).
 
-On a merge to `main` that touches an image (`publish.yaml`), the same job continues.
+On a merge to `main` that touches an image (`publish.yaml`), the same job continues with stage 1. For an image that goes to Red Hat, two more jobs follow: `openshift` runs the staged digest on a real OpenShift cluster under `restricted-v2` (`scripts/smoke-openshift.sh`, on a self-hosted runner inside the cluster), and `redhat` runs stage 2 only if that passed.
 
 **Stage 1, every image: GHCR.** Needs no secrets.
 
@@ -459,7 +459,7 @@ Checked by running it (2026-11-25):
 - **A package created by this public repository is public by default.** Each image declares its staging visibility (private unless stated), and the pipeline fails if a package is more open than declared.
 
 Still unverified:
-- [ ] **That an image works on OpenShift itself.** The smoke test runs on a local Kubernetes cluster with restricted pod security, which approximates OpenShift's `restricted-v2`. It does not exercise OpenShift's SCC admission, its UID ranges, SELinux or FIPS mode. Level 2 of story P.2b runs the same test on a real OpenShift cluster.
+- [ ] **That an image works on OpenShift itself.** The smoke test runs on a local Kubernetes cluster with restricted pod security, which approximates OpenShift's `restricted-v2`. It does not exercise OpenShift's SCC admission, its UID ranges, SELinux or FIPS mode. Level 2 of story P.2b runs the same tests on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` with a UID the cluster assigns. An image may be described as "passed on OpenShift <version> on <date>" only when its test history holds that run (ADR-010 rev 4). SELinux and FIPS mode are whatever that cluster has, and are not asserted.
 - [ ] That OpenCost does its job. It has no functional test: producing cost data needs real metrics, which is story P.3. Reloader has one (a ConfigMap change rolls the workload, an unrelated one does not), so far run only on a local cluster, not on OpenShift.
 - [ ] That a Red Hat-hosted image pulls from `registry.connect.redhat.com` once published. The pipeline's part ran on 2026-11-27 (login, copy by digest, signing, submission); publication waits on export approval.
 - [x] `cosign verify` and `cosign verify-attestation` against published images from outside CI (2026-11-28, cosign 3.1.5): pass for seven images; cosign 2.6.1 cannot see the signatures.

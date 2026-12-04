@@ -42,4 +42,6 @@ if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
   "$ROOT/scripts/platform-info.sh" --kind "$KIND_NODE_IMAGE" >"$SMOKE_PLATFORM_OUT"
 fi
 kind load docker-image "$REF" --name "$CLUSTER" >&2
-"$ROOT/scripts/smoke-test.sh" "$REF" "$DIR"
+# The cluster is deleted next, so a leftover is reported, not failed; on a
+# long-lived cluster (level 2) it fails the run.
+SMOKE_LEFTOVERS=${SMOKE_LEFTOVERS:-report} "$ROOT/scripts/smoke-test.sh" "$REF" "$DIR"

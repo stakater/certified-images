@@ -1,0 +1,49 @@
+# Nightly: remove what smoke test runs left on the OpenShift cluster that is
+# dedicated to the factory's tests (story P.2b level 2, ADR-007 rev 4). Every
+# run already sweeps before it starts and fails if it leaves anything; this
+# catches a run that was cut off before its cleanup, on a night with no run.
+# It deletes only namespaces named smoke-* and cluster-scoped objects labelled
+# stakater.com/smoke-run (scripts/smoke-sweep.sh), and says what it removed.
+#
+# On the self-hosted runner, so never for a pull request: no pull_request
+# trigger, and the job's if: refuses those events too (tests/run.sh).
+name: openshift-janitor
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC, before the re-scan and the re-test
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sweep:
+    name: sweep the OpenShift test cluster
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
+    runs-on: [self-hosted, openshift-smoke]
+    timeout-minutes: 15
+    concurrency:
+      group: openshift-smoke
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Sweep
+        run: |
+          ENGINE=docker scripts/smoke-sweep.sh | tee "$RUNNER_TEMP/sweep.txt"
+          {
+            echo "### OpenShift test cluster swept"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/sweep.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

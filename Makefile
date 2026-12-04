@@ -9,7 +9,7 @@ ENGINE ?= docker
 # Tool images are pinned in tools.env, the one place Renovate maintains.
 include tools.env
 export HADOLINT_IMAGE SHELLCHECK_IMAGE ACTIONLINT_IMAGE ZIZMOR_IMAGE RENOVATE_IMAGE YQ_IMAGE \
-	HERMETO_IMAGE SYFT_IMAGE TRIVY_IMAGE PREFLIGHT_IMAGE REGISTRY_IMAGE CRANE_IMAGE KIND_NODE_IMAGE COSIGN_IMAGE GRYPE_IMAGE
+	HERMETO_IMAGE SYFT_IMAGE TRIVY_IMAGE PREFLIGHT_IMAGE REGISTRY_IMAGE CRANE_IMAGE KIND_NODE_IMAGE COSIGN_IMAGE GRYPE_IMAGE KUBECTL_IMAGE
 
 # What each target checks. Tests override these to point at broken fixtures.
 CONTAINERFILES  ?= $(wildcard images/*/Containerfile)
@@ -22,7 +22,7 @@ RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
 .PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-approved e2e test \
         test-result \
-	build test-image scan preflight image test-hermetic publish-rehearsal smoke test-smoke stack site
+	build test-image scan preflight image test-hermetic publish-rehearsal smoke smoke-openshift test-smoke stack site
 
 verify: lint check-renovate check-images check-approved test ## run every check
 	@echo "verify: all checks passed"
@@ -116,6 +116,9 @@ site: ## generate the catalogue site into _site/
 	@rm -rf "$(SITE_OUT)" && mkdir -p "$(SITE_OUT)"
 	cp site/index.html site/image.html site/app.js site/style.css "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"
+
+smoke-openshift: ## run a staged image (REF=<digest ref>) as a pod on OpenShift under restricted-v2
+	ENGINE=$(ENGINE) scripts/smoke-openshift.sh $(REF) $(IMAGE_DIR)
 
 test-smoke: ## prove the smoke test rejects images that do not work
 	ENGINE=$(ENGINE) scripts/test-smoke.sh

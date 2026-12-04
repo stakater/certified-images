@@ -1,0 +1,23 @@
+# Breaks the self-hosted runner rules on purpose (ADR-007 rev 4): tests/run.sh
+# must reject it. It runs on the OpenShift runner from a pull request, with no
+# guard in its if:, a secret, a write token and no concurrency group. Never
+# copy from it.
+name: self-hosted
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  cluster:
+    runs-on: [self-hosted, openshift-smoke]
+    permissions:
+      contents: write
+    steps:
+      - run: echo "${{ secrets.SOME_TOKEN }}" | wc -c

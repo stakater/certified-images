@@ -17,7 +17,15 @@ IMAGE=${1:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
 TAG=${2:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
 RESULT=${3:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
 LOG=${4:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
-TITLE="Published $IMAGE fails its tests"
+PLATFORM=${5:-}
+case "$PLATFORM" in
+  "") TITLE="Published $IMAGE fails its tests" ;;
+  openshift) TITLE="Published $IMAGE fails on OpenShift" ;;
+  *)
+    echo "report-test: the platform must be empty or openshift, got '$PLATFORM'" >&2
+    exit 1
+    ;;
+esac
 LABEL=functional-test
 
 case "$RESULT" in
@@ -28,7 +36,10 @@ case "$RESULT" in
     ;;
 esac
 
-open=$(gh issue list --state open --label "$LABEL" --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+# The search matches words, so the exact title is checked too: the kind issue
+# and the OpenShift issue of one image are two issues.
+open=$(gh issue list --state open --label "$LABEL" --search "\"$TITLE\" in:title" --json number,title \
+  --jq "map(select(.title == \"$TITLE\"))[0].number // empty" 2>/dev/null || true)
 
 if [ "$RESULT" = passed ]; then
   if [ -n "$open" ]; then

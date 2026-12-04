@@ -35,7 +35,7 @@ client_pod() {
     spec: {
       restartPolicy: "Never", automountServiceAccountToken: false,
       securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-        + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)),
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
       containers: [ {
         name: "client", image: $image, command: [ "sleep", "3600" ],
         securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
