@@ -108,8 +108,14 @@ every rule once and checks that it fails (`make verify`, 476 checks).
 - **Upstream's chart with our image.** Done for Crossplane only.
 - **The product.** No SCO or MTO install has run end to end on our images
   (ADR-010 §6 planned it).
-- **OpenShift.** Everything runs on kind. "Passes the smoke test under
-  restricted pod security" is what we may say, not "works on OpenShift".
+- **OpenShift.** Level 2 (story P.2b) runs the same tests on a real
+  OpenShift cluster dedicated to the factory: before promotion to Red Hat,
+  and daily on every published release, recorded next to the kind runs. We
+  may say "passed on OpenShift <version> on <date>" exactly when the history
+  holds that run (ADR-010 rev 4). ⚠️ Until the cluster's owners apply
+  `deploy/openshift-runner/`, only images whose tests stay in one namespace
+  can run there; and many images' tests do not yet pass restricted-v2 (a
+  fixed `fsGroup: 0` or UID in their deploy scripts), see the planning doc.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.
@@ -132,7 +138,8 @@ takes the list above in order of value:
    starting with etcd.
 6. **A product payload test**: a nightly SCO install on kind from approved
    images only, then SCO's own checks.
-7. **OpenShift** once a cluster exists (P.2b level 2, PR #70).
+7. **OpenShift** for every image: make each image's test pass under
+   restricted-v2 and leave nothing behind (P.2b level 2).
 
 ### Choosing the harness
 

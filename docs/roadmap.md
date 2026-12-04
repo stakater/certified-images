@@ -123,13 +123,16 @@ promoted to Red Hat.*
   pod security as an approximation.
 - **State:** level 1 is done: every PR runs the smoke test on a local cluster
   under restricted pod security, and two broken fixtures prove it can fail.
-  Level 2 (a real OpenShift cluster, gating promotion) is written and has
-  not run: the pipeline is split into build, openshift and redhat jobs, and
-  the openshift job runs the staged digest on an OpenShift cluster
-  from a self-hosted runner (planning:
-  [p2b-level2-openshift](planning/p2b-level2-openshift.md), ADR-007 rev 3).
-  It waits on the cluster's owners for the test namespace and the runner's
-  own service account. ✅ only after the first publishing run passes it.
+  Level 2 (a real OpenShift cluster, gating promotion) is written: the
+  pipeline is split into build, openshift and redhat jobs, and the openshift
+  job runs the staged digest on an OpenShift cluster from a self-hosted
+  runner (planning: [p2b-level2-openshift](planning/p2b-level2-openshift.md),
+  ADR-007 rev 4). The runner exists and passed level 2 by hand on
+  2026-12-04 in one namespace. 2026-12-04, owner: the cluster is dedicated to
+  the factory's tests, so each run gets a fresh project and the runner a
+  scoped ClusterRole (`deploy/openshift-runner/`, to be applied by the
+  cluster's owners); nothing may be left on the cluster; the daily re-test
+  also runs there. ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.

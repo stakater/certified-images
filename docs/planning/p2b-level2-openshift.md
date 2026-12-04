@@ -219,3 +219,102 @@ tests, cleans up, and promotion to Red Hat does not run unless it passes. Plus:
 CLAUDE.md (testing table and layout), `docs/references.md` and the roadmap
 updated; the cluster change merged; a real level 2 run on Reloader recorded.
 P.2b moves to ✅ only after the first publishing run passes level 2.
+
+## 2026-12-04: dedicated cluster
+
+Added by the coordinator, who took this story over from #70 (owner's
+decision, 2026-12-04; Tehreem's two commits are kept, with her as author, and
+she reviews). Everything above is her plan as written; where it differs from
+below, below wins.
+
+**What changed.** The runner exists: label `openshift-smoke`, service account
+`certified-images-runner`, inside an OpenShift cluster. Run 47308854931
+(branch `test/level2-runner-check`) passed `scripts/smoke-openshift.sh` for
+Reloader in the fixed namespace under restricted-v2. The owner then decided:
+
+1. **The cluster is dedicated to the factory's tests.** The runner may have a
+   ClusterRole scoped to what the tests make, and each run gets a fresh
+   namespace. The fixed namespace stays as an option (`SMOKE_NAMESPACE`).
+2. The coordinator takes #70 over; it can be closed in favour of the new PR.
+3. **Nothing may be left on the cluster** (owner's guarantee, same day).
+
+**Design now.**
+
+- **A fresh project per run** (`SMOKE_PROJECT_REQUEST=1`, set by
+  `smoke-openshift.sh`): OpenShift's ProjectRequest, so the runner is admin of
+  the projects it made and of no other namespace. Labelled
+  `stakater.com/smoke-run=<run>` and for restricted pod security; deleted as a
+  project afterwards. Without project requests, cluster-wide pod rights would
+  let the runner start a pod with a privileged service account in any
+  namespace: that is cluster-admin by another name.
+- **The runner's RBAC** is `deploy/openshift-runner/rbac.yaml`, one comment per
+  rule naming the test that needs it; `tests/run.sh` rejects a wildcard,
+  escalate/bind/impersonate, secrets, more than reading pods across the
+  cluster, more than listing webhooks, a binding to cluster-admin/admin/edit,
+  and a rule without a reason. A test that needs more (Crossplane and the
+  xpkg packages, cert-manager under kcp-operator, cloudnative-pg's webhooks,
+  etcd-druid and group-sync-operator's unread upstream rules) fails level 2
+  at apply time until the owner decides otherwise.
+- **Every pod in the namespace** must be admitted under restricted-v2, not only
+  the generic pod: images that deploy themselves are checked too.
+- **No leftovers** (`scripts/smoke-test.sh`, `SMOKE_LEFTOVERS=fail` on
+  OpenShift):
+  - before the run, `scripts/smoke-sweep.sh` deletes what earlier runs left:
+    every cluster-scoped object labelled `stakater.com/smoke-run`, and every
+    namespace named `smoke-*`;
+  - then every cluster-scoped object of every kind the runner may list (from
+    its own RBAC, `kubectl auth can-i --list`) is listed by kind and name;
+  - before cleanup, whatever appeared is labelled with the run, so a sweep
+    finds it if the cleanup is cut short;
+  - after cleanup the cluster is listed again, waiting up to 180 s for
+    deletions; anything new that `scripts/leftovers-allowed.txt` does not name,
+    with a reason, fails the run, by name. This catches what the software
+    under test made, not only what carries the label;
+  - an identity that can create no cluster-scoped object (the fixed-namespace
+    mode with namespace-only rights) cannot leave one, and says so;
+  - on kind (`smoke-kind.sh`) the same listing runs with `SMOKE_LEFTOVERS=report`:
+    the cluster is deleted next, so a leftover is a `note -` line that shows
+    what would fail on OpenShift.
+  - `.github/workflows/openshift-janitor.yaml` sweeps nightly and reports what
+    it removed.
+  - The guarantee holds only while one job uses the cluster at a time: every
+    job on it is in the concurrency group `openshift-smoke`. GitHub cancels a
+    *pending* job when a newer one joins the same group; ⚠️ the cluster's
+    owners should also run the runner scale set with at most one runner.
+  - **Periodic cluster rebuilds** are the owner's operational practice and
+    the backstop: what no listing can see (a kind the runner may not list, a
+    change to an existing object) goes with the cluster.
+- **Level 2 runs today's smoke test**: functional test, its re-run, the
+  mutation check, and (in a publishing run, given the previous release) the
+  upgrade test.
+- **Platform**: `smoke-openshift.sh` writes `platform.json`
+  (`scripts/platform-info.sh`, which reads the ClusterVersion), even when the
+  test fails, and fails if the cluster is not OpenShift. The record (trigger
+  `publish` or `retest`) and the signed test result (attested by the `redhat`
+  job onto the staged digest, next to the kind result) say OpenShift and its
+  version.
+- **Where it runs**: the `openshift` job of `build-certify.yaml` (publish only,
+  gates the `redhat` job); a daily `openshift` job in `retest.yaml` (every
+  image's newest published release, one after another, recorded with trigger
+  `retest`; issues titled "Published <image> fails on OpenShift", kept by a
+  GitHub-hosted job); the nightly janitor. Never from a pull request.
+- **harden-runner** is not run on this runner, by a tested exemption
+  (`docs/hardened-actions.md`).
+- **kubectl first** (owner, 2026-12-04): SCO is to replace Red Hat's
+  `ose-cli` with `images/kubectl`. Its functional test gained what SCO's charts
+  run ose-cli for (get, merge patch and wait; rollout restart and status; exec)
+  and, on OpenShift only, listing OLM's InstallPlans and
+  ClusterServiceVersions and reading the ClusterVersion where allowed; on kind
+  that case is a printed `skip -` line, never a pass (`scripts/bats.sh`).
+
+**Known not to pass level 2 yet** (from reading the tests, 2026-12-04; ⚠️
+not run): deploy scripts that set `fsGroup: 0` unconditionally
+(etcd-backup-restore, etcd-wrapper, kcp, netbird-management, prometheus,
+prometheus-config-reloader); OpenCost's Prometheus fixture with a fixed UID;
+the Crossplane chart's fixed UID 65532; and the RBAC cases above. Each is the
+image's own change. `client_pod` (scripts/functional-lib.sh) no longer forces
+UID 1001 when the cluster assigns one.
+
+**Human steps.** The cluster's owners: set the runner's namespace in
+`deploy/openshift-runner/rbac.yaml`, apply it, and keep one runner. The owner:
+review ADR-007 rev 4 and ADR-010 rev 4.
