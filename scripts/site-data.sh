@@ -289,7 +289,12 @@ history_of() {
             last: ($runs[0] | del(.cases) + { passedCases: ([.cases[] | select(.result == "passed")] | length),
                                               totalCases: (.cases | length) }),
             runs30: ($month | length),
-            failures30: ([ $month[] | select(.passed | not) ] | length) } end),
+            failures30: ([ $month[] | select(.passed | not) ] | length) }
+          # The newest passing OpenShift run: the only basis for saying an
+          # image ran on OpenShift (ADR-010: version and date from a recorded run).
+          + ([ $runs[] | select(.passed and .platform.platform == "openshift") ][0]
+             | if . then { openshift: { version: (.platform["openshift-version"] // "unknown"),
+                                         timestamp: .timestamp, tag: .tag } } else {} end) end),
         runs: $runs }' "$work/runs.jsonl"
 }
 

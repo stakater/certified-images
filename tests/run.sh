@@ -2519,6 +2519,10 @@ printf '[{"name":"smoke: serves","result":"passed"}]' >"$HIST/a/cases.json"
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 600)) >"$HIST/b/started.json"
 printf '{"timestamp":%s,"passed":false,"result":"FAILURE","metadata":{"platform":"openshift","openshift-version":"4.20.3","kubernetes-version":"v1.33.5"}}' $((now - 500)) >"$HIST/b/finished.json"
 printf '[{"name":"smoke: serves","result":"passed"},{"name":"functional: stores","result":"failed"}]' >"$HIST/b/cases.json"
+mkdir -p "$HIST/c"
+printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 3600)) >"$HIST/c/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"openshift","openshift-version":"4.20.2","kubernetes-version":"v1.33.4"}}' $((now - 3500)) >"$HIST/c/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"}]' >"$HIST/c/cases.json"
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"x@sha256:aa"}' $((now - 200 * 86400)) >"$HIST/old/started.json"
 printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 200 * 86400)) >"$HIST/old/finished.json"
 mkdir -p "$SD/out-h"
@@ -2528,9 +2532,13 @@ sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
 expect_pass "site-data: runs and failures of the last 30 days are counted; older runs are not" \
-  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 2 and .tests.failures30 == 1'
+  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 3 and .tests.failures30 == 1'
 expect_pass "site-data: the details hold the runs of the kept period, newest first, with their cases" \
-  jq -e '(.history | length) == 2 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+  jq -e '(.history | length) == 3 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+expect_pass "site-data: the newest passing OpenShift run is kept, with its version, date and tag; a newer failing one is not it" \
+  sdh '.images[] | select(.name=="pub") | .tests.openshift.version == "4.20.2" and .tests.openshift.tag == "v1.2.3-1" and (.tests.openshift.timestamp | type) == "number"'
+expect_pass "site-data: an image never passed on OpenShift has no OpenShift claim" \
+  sdh '.images[] | select(.name=="listed") | (.tests | has("openshift") | not)'
 expect_pass "site-data: an image with no recorded run says none, not passed" \
   sdh '.images[] | select(.name=="listed") | .tests.status == "none" and (.tests | has("last") | not)'
 expect_pass "site-data: without a history (offline), the tests are unknown" \
