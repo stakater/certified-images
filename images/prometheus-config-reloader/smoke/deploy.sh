@@ -40,6 +40,8 @@ data:
           - targets: ["localhost:9090"]
 YAML
 
+# fsGroup only with a fixed UID (kind): OpenShift's restricted-v2 assigns its own
+# and rejects 0 (seen 2026-12-04).
 jq -n --arg image "$IMAGE" --arg prom "$PROM" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '
   { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } as $restricted
   | {
@@ -47,8 +49,8 @@ jq -n --arg image "$IMAGE" --arg prom "$PROM" --arg uid "$uid" --argjson init "$
   metadata: { name: "prometheus", labels: { "app.kubernetes.io/name": "prometheus", "stakater.com/no-internet": "true" } },
   spec: {
     automountServiceAccountToken: false,
-    securityContext: ({ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-      + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+    securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+      + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), fsGroup: 0 } end)),
     initContainers: $init,
     containers: [
       {

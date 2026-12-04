@@ -5,7 +5,9 @@
 #
 # images/<name>/smoke/*.yaml, if present, are applied to the test namespace
 # first (RBAC, a stub dependency). __NAMESPACE__ in them is replaced with the
-# namespace's name. They are deleted afterwards, cluster-scoped objects too.
+# namespace's name, and __RUN_AS_USER__ with SMOKE_RUN_AS_USER (the line is
+# dropped where the cluster assigns the UID). They are deleted afterwards,
+# cluster-scoped objects too.
 #
 # The pod runs the way OpenShift's restricted-v2 security context runs it:
 # non-root, an arbitrary high UID in group 0, no privilege escalation, every
@@ -451,9 +453,17 @@ shopt -s nullglob
 extras=("$DIR"/smoke/*.yaml)
 shopt -u nullglob
 if [ "${#extras[@]}" -gt 0 ]; then
-  # __NAMESPACE__ in an extra manifest is replaced with the test namespace.
+  # __NAMESPACE__ in an extra manifest is replaced with the test namespace,
+  # and __RUN_AS_USER__ with the UID the image under test runs as. Where the
+  # cluster assigns the UID (OpenShift), a line naming __RUN_AS_USER__ is
+  # dropped, so the cluster assigns that one too: restricted-v2 rejects a UID
+  # outside the namespace's range.
   for f in "${extras[@]}"; do
-    sed "s/__NAMESPACE__/$NS/g" "$f" >"$EXTRAS/$(basename "$f")"
+    if [ -n "$RUN_AS_USER" ]; then
+      sed -e "s/__NAMESPACE__/$NS/g" -e "s/__RUN_AS_USER__/$RUN_AS_USER/g" "$f"
+    else
+      sed -e "s/__NAMESPACE__/$NS/g" -e '/__RUN_AS_USER__/d' "$f"
+    fi >"$EXTRAS/$(basename "$f")"
   done
   kubectl -n "$NS" apply -f "$EXTRAS/" >/dev/null ||
     fail "could not apply the extra manifests in $DIR/smoke/${FIXED_NS:+ (in a fixed namespace they must be namespaced: no ClusterRole, ClusterRoleBinding or Namespace)}"

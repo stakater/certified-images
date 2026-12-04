@@ -1305,6 +1305,71 @@ expect_pass "changed-images: a change to an image's tests only (functional/, smo
 expect_pass "changed-images: a change to the tests and the image lists the image" \
   ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
 
+# ------------------------------------------------------------ pr-images.sh
+# What a pull request builds and tests (story DX.3): only what it can affect.
+# Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
+# dependency); d's test uses tools.env's pin of our e, f names our e directly,
+# g names our ee (a longer name that must not match e).
+PR="$TMP/pr-images"
+mkdir -p "$PR/scripts" "$PR/docs" "$PR/stacks/s"
+for i in a b c d e ee f g; do mkdir -p "$PR/images/$i/functional"; done
+cp scripts/pr-images.sh "$PR/scripts/" 2>/dev/null
+(
+  cd "$PR" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  for i in a b c d e ee f g; do echo "$i" >"images/$i/image.yaml"; done
+  printf '# the stack\na\nb\n' >stacks/s/images && echo t >stacks/s/test.sh
+  mkdir -p images/c/smoke && echo "cat \"\$ROOT/images/a/image.yaml\"" >images/c/smoke/deploy.sh
+  printf '# renovate: depName=ghcr.io/stakater/ubi/e\nE_IMAGE=ghcr.io/stakater/ubi/e:v1-1@sha256:00\n' >tools.env
+  echo "run \"\$E_IMAGE\"" >images/d/functional/test.sh
+  echo 'image: ghcr.io/stakater/ubi/e:v1-1' >images/f/functional/test.sh
+  echo 'image: ghcr.io/stakater/ubi/ee:v1-1' >images/g/functional/test.sh
+  echo s >scripts/x.sh && echo d >docs/x.md && echo '{}' >renovate.json
+  git add . && git commit -q -m base && git tag base
+  echo x >images/b/Containerfile && git add . && git commit -qm b && git tag b
+  echo x >images/a/functional/test.sh && git add . && git commit -qm a && git tag a
+  echo x >images/e/image.yaml && git commit -qam e && git tag e
+  echo x >>stacks/s/test.sh && git commit -qam stack && git tag stack
+  echo x >>docs/x.md && echo x >>README.md && git add . && git commit -qm docs && git tag docs
+  echo x >>scripts/x.sh && git commit -qam script && git tag script
+  echo x >>tools.env && git commit -qam tools && git tag tools
+  echo '{"x":1}' >renovate.json && git commit -qam other && git tag other
+  git rm -q -r images/g && git commit -qm "remove g" && git tag rm-g
+) >/dev/null 2>&1
+pr_images() { # <before-tag> <after-tag> <expected-json>
+  local got
+  got=$(cd "$PR" && scripts/pr-images.sh "$(git rev-parse "$1" 2>/dev/null || echo "$1")" "$(git rev-parse "$2")") || return 1
+  [ "$got" = "$3" ] || {
+    echo "expected $3, got $got"
+    return 1
+  }
+}
+PR_ALL='{"dirs":["images/a","images/b","images/c","images/d","images/e","images/ee","images/f","images/g"],"stacks":["stacks/s"]}'
+expect_pass "pr-images: one image changed lists it and the stacks that run it" \
+  pr_images base b '{"dirs":["images/b"],"stacks":["stacks/s"]}'
+expect_pass "pr-images: an image's test changed also lists the images whose tests read its directory" \
+  pr_images b a '{"dirs":["images/a","images/c"],"stacks":["stacks/s"]}'
+expect_pass "pr-images: an image changed also lists the images whose tests use our published build of it" \
+  pr_images a e '{"dirs":["images/d","images/e","images/f"],"stacks":[]}'
+expect_pass "pr-images: a stack-only change lists the stack and its images" \
+  pr_images e stack '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
+expect_pass "pr-images: a docs-only change lists nothing" \
+  pr_images stack docs '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a script change lists every image and stack" \
+  pr_images docs script "$PR_ALL"
+expect_pass "pr-images: a tools.env change lists every image and stack" \
+  pr_images script tools "$PR_ALL"
+expect_pass "pr-images: a change to any other file lists every image and stack" \
+  pr_images tools other "$PR_ALL"
+expect_pass "pr-images: a removed image is not listed" \
+  pr_images other rm-g '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: an all-zero before lists every image and stack" \
+  pr_images 0000000000000000000000000000000000000000 base "$PR_ALL"
+expect_fail "pr-images: an unknown commit fails" "" \
+  pr_images base deadbeef '{"dirs":[],"stacks":[]}'
+
 # ----------------------------------------------------------- check-labels.sh
 # ADR-009. Pure: labels as JSON, image.yaml as JSON, no container engine.
 LBL="$TMP/labels"
@@ -1466,6 +1531,7 @@ case "$*" in
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
   *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
+  *' apply -f /'*) cat "${@: -1}"* >>"$KLOG" ;; # the extra manifests, a directory
 esac
 exit 0
 STUB
@@ -1495,6 +1561,30 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# An extra manifest (a stub dependency) runs as the test's UID, never a fixed
+# one: OpenShift's restricted-v2 rejects a UID outside the namespace's range,
+# so there the line is dropped and the cluster assigns it.
+mkdir -p "$FN/image-extras/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-extras/"
+printf 'kind: ConfigMap\nmetadata:\n  namespace: __NAMESPACE__\nrunAsUser: __RUN_AS_USER__\nrunAsGroup: 0\n' >"$FN/image-extras/smoke/stub.yaml"
+extras_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 SMOKE_NAMESPACE=fixed "$@" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras" >/dev/null 2>&1
+}
+extras_uid() {
+  extras_smoke "$FN/extras-uid.log" SMOKE_RUN_AS_USER=1000680000 || return 1
+  grep -qx 'runAsUser: 1000680000' "$FN/extras-uid.log" && grep -qx '  namespace: fixed' "$FN/extras-uid.log"
+}
+expect_pass "smoke-test: __RUN_AS_USER__ in an extra manifest is the test's UID" extras_uid
+extras_no_uid() {
+  extras_smoke "$FN/extras-nouid.log" SMOKE_RUN_AS_USER= || return 1
+  grep -qx 'runAsGroup: 0' "$FN/extras-nouid.log" && ! grep -q 'runAsUser' "$FN/extras-nouid.log"
+}
+expect_pass "smoke-test: where the cluster assigns the UID, the extra manifest's runAsUser line is dropped" extras_no_uid
 # Fresh namespace, the default: made, labelled with the run and for
 # restricted pod security, and deleted. On OpenShift (SMOKE_PROJECT_REQUEST=1)
 # through the project API, so the runner needs no right over other namespaces.
@@ -2590,6 +2680,26 @@ add_twice() {
     [ "$(cat "$f")" = "$once" ]
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
+
+# ------------------------------------------------------ functional-lib.sh
+# client_pod waits until a client of the same name from an earlier run is gone
+# before making its own: applying over a terminating pod changes nothing, and
+# exec into it fails (pushgateway's second run on OpenShift, 2026-12-04).
+FL="$TMP/functional-lib"
+mkdir -p "$FL/bin"
+cat >"$FL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FL_LOG"
+[ "$1 $2 $3" != "-n ns apply" ] || cat >/dev/null
+STUB
+chmod +x "$FL/bin/kubectl"
+client_waits_for_old() {
+  : >"$FL/log"
+  PATH="$FL/bin:$PATH" FL_LOG="$FL/log" UBI_MINIMAL_IMAGE=ubi bash -c '. scripts/functional-lib.sh && client_pod ns c ""' || return 1
+  [ "$(sed -n 1p "$FL/log")" = "-n ns delete pod c --ignore-not-found --wait=true --timeout=90s" ] &&
+    sed -n 2p "$FL/log" | grep -q '^-n ns apply -f -'
+}
+expect_pass "functional-lib: client_pod waits until an earlier client of the same name is gone, then makes its own" client_waits_for_old
 
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
