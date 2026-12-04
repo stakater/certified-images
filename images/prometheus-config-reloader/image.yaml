@@ -48,9 +48,8 @@ test:
   version:
     command: ["--version"]
   # A configuration file that does not exist must be refused, with a message
-  # (ADR-010, rule 23). ⚠️ From the source, not yet seen on a build
-  # (cmd/prometheus-config-reloader and thanos pkg/reloader v0.42.5): it
-  # cannot watch a file that is not there, and exits 1.
+  # (ADR-010, rule 23). It cannot watch a file that is not there, and exits 1
+  # (thanos pkg/reloader v0.42.5). Seen on the PR's build, 2026-12-04.
   badConfig:
     command: ["--config-file=/no/such/prometheus.yaml"]
     message: "add config file"
