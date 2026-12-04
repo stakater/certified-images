@@ -163,6 +163,12 @@ images:
     repository: ghcr.io/stakater/ubi/opencost
     dmap:
       "sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45": ["v1.121.5-11"]
+  - name: prometheus-config-reloader
+    purpose: "prometheus-config-reloader rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/prometheus-config-reloader
+    dmap:
+      "sha256:81d6165f3645559260a6bc76695c2d227270c339353537459ff9ef53150fab61": ["v0.95.2-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
