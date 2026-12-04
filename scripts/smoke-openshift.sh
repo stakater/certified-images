@@ -20,7 +20,7 @@
 # even when the test fails, for the test record and the signed result. It
 # must be OpenShift: a run elsewhere is not level 2.
 #
-# kubectl comes from KUBECTL_IMAGE (tools.env). Credentials are whatever it
+# kubectl comes from KUBECTL_IMAGE and helm from HELM_IMAGE (tools.env). Credentials are whatever it
 # finds: the pod's service account on the in-cluster runner, a kubeconfig on a
 # laptop. See docs/planning/p2b-level2-openshift.md.
 set -euo pipefail
@@ -40,6 +40,11 @@ trap 'rm -rf "$BIN"' EXIT
 # The binary from the pinned image, not whatever the machine has.
 pinned_kubectl "$BIN" || {
   echo "smoke-openshift: could not get kubectl from $KUBECTL_IMAGE" >&2
+  exit 1
+}
+# helm too: deploy scripts install fixtures' charts, and the runner has none.
+pinned_helm "$BIN" || {
+  echo "smoke-openshift: could not get helm from $HELM_IMAGE" >&2
   exit 1
 }
 export PATH="$BIN:$PATH"

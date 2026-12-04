@@ -21,6 +21,7 @@ an issue or a chat.
 |---|---|---|---|---|
 | 1 | Merge the open pipeline PRs | Factory owner | GitHub | repo |
 | 1a | Run the first staging publish, check the GHCR package | Factory owner, org admin | GitHub | repo, then each new image |
+| 1b | After the first `tools` run: make sure `tools/hermeto` is public (owner's decision, 2026-12-04), then switch `tools.env` | Factory owner, org admin | GitHub | once |
 | 2 | Enable Renovate | Repo admin | GitHub | repo |
 | 3 | Protect `main`, add `CODEOWNERS` | Repo admin | GitHub | repo |
 | 4 | Create the component, get its ID | Partner Connect user | Red Hat Partner Connect | image |
@@ -79,6 +80,29 @@ No secrets are needed: the workflow uses its own token.
 To pull a private staged image into a cluster, the cluster needs a pull secret
 for `ghcr.io` with `read:packages`. A public one needs none. Staged images are for testing; nothing shipped
 to a customer references them.
+
+## 1b. The patched Hermeto (ADR-003 decision 12)
+
+A merge that touches `tools/` runs `.github/workflows/tools.yaml`, which
+pushes `ghcr.io/stakater/tools/hermeto:<version>-<n>`, signs it and prints
+the `tools.env` line in the run's summary. Every build pulls Hermeto,
+including pull-request builds and a local `make image`, which have no GHCR
+login.
+
+1. **Visibility: public.** The owner decided on 2026-12-04 that
+   `tools/hermeto` is public, and `tools.yaml` declares `VISIBILITY: public`.
+   A workflow cannot set a package's visibility. If the organisation creates
+   new packages private, the first run still passes (more closed than
+   declared is only a warning), and then an org admin makes it public:
+   Packages → `tools/hermeto` → Package settings → Change visibility →
+   **Public**. Check with `docker logout ghcr.io; docker pull <the pin>`.
+   **Licence:** Hermeto is GPL-3.0. Publishing a modified build means its
+   source must be available: it is upstream's at the version in the
+   `FROM` line, plus the patches in `tools/hermeto/patches/`, all public
+   (`docs/licences.md`).
+2. **Switch the pin** in a pull request: `HERMETO_IMAGE=` the printed line,
+   with `# renovate: datasource=docker depName=ghcr.io/stakater/tools/hermeto`
+   above it.
 
 ## 2. Enable Renovate
 

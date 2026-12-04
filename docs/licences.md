@@ -102,6 +102,12 @@ closed product, is generally treated as separate from that product. Compiling
 GPL code **into** a Stakater product would put the product under the GPL. The
 first needs sign-off; the second is not something this factory does.
 
+Signed off so far: **Hermeto** (GPL-3.0), the factory's own patched build at
+`ghcr.io/stakater/tools/hermeto`, public by the owner's decision of
+2026-12-04 (ADR-003 decision 12). It is a build tool, never part of an image.
+Its complete source is public: upstream's, at the version in the `FROM` line
+of `tools/hermeto/Containerfile`, plus the patches next to it.
+
 ### AGPL-3.0 — for example NetBird's management, signal and relay servers
 
 The GPL, plus one clause about networks.

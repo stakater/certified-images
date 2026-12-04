@@ -1,0 +1,26 @@
+# The factory's Hermeto: upstream's release image, plus the patches in
+# patches/, each offered upstream (ADR-003 decision 12). Built and signed by
+# .github/workflows/tools.yaml; tools.env pins the result by digest.
+# The upstream digest is the only base, and Renovate keeps it current. A bump
+# whose release already contains a patch fails below: drop that patch then.
+FROM ghcr.io/hermetoproject/hermeto:0.64.0@sha256:b941a5258887a47deb3d741fa4a3183ec7ec3a99c1c4d0be9aa10c1d15fe0b9a
+
+# Upstream installs Hermeto into /venv; patches are against its source tree.
+ARG SITE=/venv/lib/python3.12/site-packages
+COPY patches/ /tmp/patches/
+# git apply, not patch: the image has git and no patch. No fuzz: a patch that
+# does not apply exactly fails the build.
+RUN for p in /tmp/patches/*.patch; do git -C "$SITE" apply --verbose "$p" || exit 1; done && \
+    rm -rf /tmp/patches "$SITE"/hermeto/core/package_managers/cargo/__pycache__
+
+# Self-test, offline: prefetch a crate whose root package inherits its version.
+# Upstream 0.64.0 crashes here; the build must not produce an image that does.
+# Hermeto refuses a repository without an origin remote; it is never contacted.
+COPY selftest/ /tmp/selftest/src/
+RUN --network=none git -C /tmp/selftest/src init -q && \
+    git -C /tmp/selftest/src remote add origin https://example.invalid/selftest.git && \
+    git -C /tmp/selftest/src add -A && \
+    git -C /tmp/selftest/src -c user.name=selftest -c user.email=selftest@invalid commit -qm selftest && \
+    hermeto fetch-deps --source /tmp/selftest/src --output /tmp/selftest/out cargo && \
+    grep -q 'pkg:cargo/selftest@1.2.3' /tmp/selftest/out/bom.json && \
+    rm -rf /tmp/selftest

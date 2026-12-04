@@ -62,7 +62,7 @@ to GHCR, and promotion to Red Hat does not run unless it passes.
 
 | Object | Where | What |
 |---|---|---|
-| ServiceAccount `certified-images-runner` | the runner's namespace | the runner pod's identity, used by nothing else |
+| ServiceAccount `hardened-images-runner` | `stakater-actions-runner-controller` (the runner's namespace, confirmed 2026-12-04) | the runner pod's identity, used by nothing else |
 | Whatever the runner pod itself needs to run | the runner's namespace | decided by the cluster's owners |
 | Namespace `certified-images-smoke` | cluster | labels `pod-security.kubernetes.io/enforce: restricted`, `enforce-version: latest`, `security.openshift.io/scc.podSecurityLabelSync: "false"` |
 | RoleBinding → ClusterRole `admin` | `certified-images-smoke` | everything the test does happens here |
@@ -272,6 +272,14 @@ Reloader in the fixed namespace under restricted-v2. The owner then decided:
     under test made, not only what carries the label;
   - an identity that can create no cluster-scoped object (the fixed-namespace
     mode with namespace-only rights) cannot leave one, and says so;
+  - the runner's own RBAC is never labelled, counted or swept: every
+    ClusterRoleBinding whose subjects include the runner (`kubectl auth
+    whoami`) and the ClusterRoles they reference (`runner_protected`,
+    `scripts/lib.sh`), read again at each listing. On 2026-12-04 the owner
+    applied the runner's RBAC during a run; that run labelled it and the next
+    run's sweep deleted the runner's ClusterRole. A run or sweep that cannot
+    tell who it is fails. OpenShift's mirror kinds (`*.authorization.openshift.io`,
+    `projects`) are not listed;
   - on kind (`smoke-kind.sh`) the same listing runs with `SMOKE_LEFTOVERS=report`:
     the cluster is deleted next, so a leftover is a `note -` line that shows
     what would fail on OpenShift.
@@ -314,6 +322,25 @@ prometheus-config-reloader); OpenCost's Prometheus fixture with a fixed UID;
 the Crossplane chart's fixed UID 65532; and the RBAC cases above. Each is the
 image's own change. `client_pod` (scripts/functional-lib.sh) no longer forces
 UID 1001 when the cluster assigns one.
+
+**Crossplane and its packages (group D), after run 47338284494.** All eight
+failed at `helm is required`: the runner had no helm (now pinned as
+`HELM_IMAGE`, #229). Fixed since, from reading: the chart's UID/GID 65532 (helm merged it into our securityContext; null removes
+it when the cluster assigns the UID), a digest reference refused by
+`images/crossplane/smoke/deploy.sh`, and a cleanup that uninstalled Crossplane
+before its packages' finalizers were released and left its CRDs and webhook
+configuration (`crossplane_claim` / `crossplane_remove`, `scripts/lib.sh`).
+⚠️ Still not run on OpenShift. **They cannot pass under this RBAC by
+design**: installing Crossplane creates aggregated ClusterRoles (Kubernetes
+requires escalate, or every right, for an `aggregationRule`) and binds
+Crossplane's RBAC manager, which holds escalate and bind; its core role holds
+secrets and webhook configurations cluster-wide. Whoever installs Crossplane
+is therefore cluster-admin in effect, which `tests/run.sh` forbids for this
+runner; the cluster also holds other secrets, so no such identity is an
+option. What remains: Crossplane pre-installed by the cluster's owners (then
+the packages are tested on it, and the crossplane image itself is not tested
+here), or group D tested on kind only. The ADR-007 rev 5 pull request (#230)
+decides.
 
 **Human steps.** The cluster's owners: set the runner's namespace in
 `deploy/openshift-runner/rbac.yaml`, apply it, and keep one runner. The owner:

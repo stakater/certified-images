@@ -347,6 +347,31 @@ expect_fail "check-package: a dependency on an upstream package fails" "xpkg.upb
 expect_fail "check-package: a missing file fails" "" scripts/check-package.sh "$PKG/does-not-exist.yaml" provider
 expect_fail "check-package: an unknown type fails" "provider or function" scripts/check-package.sh "$PKG/provider.yaml" configuration
 
+# ---------------------------------------------------------- check-tool.sh
+# A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
+# and every patch says where upstream has it and which issue drops it.
+expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
+
+# mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
+mutate_tool() {
+  local dir="$TMP/tool-$1/hermeto"
+  mkdir -p "$TMP/tool-$1" && cp -R tools/hermeto "$dir"
+  sed -i.bak -e "$3" "$dir/$2" && rm -f "$dir/$2.bak"
+  echo "$dir"
+}
+while IFS='|' read -r name file expr pattern; do
+  [ -z "$name" ] && continue
+  expect_fail "check-tool: $name" "$pattern" scripts/check-tool.sh "$(mutate_tool "$name" "$file" "$expr")"
+done <<'CASES'
+base not pinned by digest|Containerfile|s#^FROM \([^@]*\)@sha256:.*#FROM \1#|FROM .* not pinned by digest
+patch not offered upstream|patches/0001-cargo-inherited-workspace-version.patch|/^Forwarded:/d|Forwarded
+patch marked not forwarded|patches/0001-cargo-inherited-workspace-version.patch|s#^Forwarded: .*#Forwarded: no#|Forwarded
+patch without a tracking issue|patches/0001-cargo-inherited-workspace-version.patch|/^Bug-Stakater:/d|Bug-Stakater
+CASES
+dir=$(mutate_tool no-patches Containerfile 's/^/&/')
+rm -rf "$dir/patches"
+expect_fail "check-tool: a tool directory without patches" "no patches" scripts/check-tool.sh "$dir"
+
 # ----------------------------------------------------------- new-image.sh
 # Runs in a copy of the repo with a stub git, so it never touches the network.
 SANDBOX="$TMP/sandbox"
@@ -1578,8 +1603,16 @@ case "$*" in
     exit
     ;;
   'auth can-i --list'*) printf '%b\n' "${STUB_CANLIST:-Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]}" ;;
+  # Who the runner is, and the RBAC that binds it (its own, never a leftover).
+  'auth whoami'*)
+    [ -z "${STUB_WHOAMI_FAIL:-}" ] || exit 1
+    printf '%s' "${STUB_WHOAMI:-system:serviceaccount:runners:runner}"
+    ;;
+  'get clusterrolebindings.rbac.authorization.k8s.io -o json'*) if [ -n "${STUB_CRBS:-}" ]; then printf '%s' "$STUB_CRBS"; else echo '{"items":[]}'; fi ;;
   # OpenShift's projectrequests says it may be listed; the answer is a Status.
-  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\n' ;;
+  # Its authorization.openshift.io kinds and its projects only mirror RBAC and
+  # namespaces.
+  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\nclusterroles.authorization.openshift.io\nclusterrolebindings.authorization.openshift.io\nprojects.project.openshift.io\n' ;;
   'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
   *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
@@ -1726,11 +1759,44 @@ cani_is() { # <rules> <expected kinds>: the kinds a rule list lets this identity
     return 1
   }
 }
-expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status, not objects)" \
+expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status), nor the kinds that only mirror others (authorization.openshift.io, projects)" \
   cani_is 'R N RN V\n*.*   []   []   [*]' 'namespaces clusterroles.rbac.authorization.k8s.io nodes'
 expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
   cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
   'namespaces clusterroles.rbac.authorization.k8s.io'
+# crossplane_claim / crossplane_remove (lib.sh): a Crossplane test removes
+# Crossplane's cluster-scoped objects only if its own Crossplane made them.
+XP="$TMP/xp" && mkdir -p "$XP/bin"
+cat >"$XP/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"$XLOG"
+case "$*" in
+  "get crd providers.pkg.crossplane.io"*) [ "${XP_FORBIDDEN:-}" ] && { echo forbidden; exit 1; }; [ "${XP_CRD:-}" ] && echo customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io ;;
+  *"get configmap"*) [ "${XP_OWNED:-}" ] || exit 1 ;;
+  "get crd -o name") printf 'customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io\ncustomresourcedefinition.apiextensions.k8s.io/other.example.com\n' ;;
+  "get validatingwebhookconfigurations"*) printf 'validatingwebhookconfiguration.admissionregistration.k8s.io/crossplane-no-usages\nvalidatingwebhookconfiguration.admissionregistration.k8s.io/other\n' ;;
+esac
+exit 0
+STUB
+cat >"$XP/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+echo "helm $*" >>"$XLOG"
+STUB
+chmod +x "$XP/bin/kubectl" "$XP/bin/helm"
+xp() { : >"$XP/log"; env PATH="$XP/bin:$PATH" XLOG="$XP/log" "$@" bash -c '. scripts/lib.sh; crossplane_claim ns && crossplane_remove ns rel 1'; }
+xp_removes_own() {
+  xp XP_OWNED=1 >/dev/null 2>&1 || return 1
+  grep -q 'create configmap crossplane-smoke-owner' "$XP/log" &&
+    grep -q 'delete .*providers.pkg.crossplane.io.* --all' "$XP/log" &&
+    grep -q 'delete .*customresourcedefinition.*/providers.pkg.crossplane.io' "$XP/log" &&
+    grep -q 'delete .*/crossplane-no-usages' "$XP/log" &&
+    ! grep -q 'other' "$XP/log"
+}
+expect_pass "crossplane_remove: removes the packages, then its own CRDs and webhook configuration, nothing else" xp_removes_own
+xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'helm uninstall rel' "$XP/log"; }
+expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
+expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
+expect_fail "crossplane_claim: a cluster it cannot ask fails" "could not ask" xp XP_FORBIDDEN=1
 labels_new_objects() {
   # The run itself fails (the new object stays in this stub); the label is
   # what is checked here.
@@ -1740,6 +1806,43 @@ labels_new_objects() {
     ! grep -q '^label clusterrole.rbac.authorization.k8s.io/old' "$FN/mark.log"
 }
 expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label; older ones do not" labels_new_objects
+# The runner's own RBAC is never the run's (2026-12-04: the owner applied it
+# while a run was in progress, that run labelled it, and the next run's sweep
+# deleted the runner's ClusterRole). Found from who the runner is: the
+# ClusterRoleBindings whose subjects include it, and the ClusterRoles they
+# reference.
+RUNNER_SA=system:serviceaccount:stakater-actions-runner-controller:hardened-images-runner
+RUNNER_CRBS='{"items":[{"metadata":{"name":"hardened-images-runner"},"roleRef":{"kind":"ClusterRole","name":"hardened-images-runner"},"subjects":[{"kind":"ServiceAccount","name":"hardened-images-runner","namespace":"stakater-actions-runner-controller"}]},{"metadata":{"name":"someone-else"},"roleRef":{"kind":"ClusterRole","name":"smoke-x"},"subjects":[{"kind":"ServiceAccount","name":"x","namespace":"smoke-1"}]}]}'
+RUNNER_OBJS="$(printf 'clusterrole.rbac.authorization.k8s.io/hardened-images-runner\nclusterrolebinding.rbac.authorization.k8s.io/hardened-images-runner')"
+runner_rbac_mid_run() {
+  local out
+  out=$(fixed_smoke "$FN/runner-mid.log" STUB_CANI=yes STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+    STUB_AFTER="$RUNNER_OBJS" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  ! grep -q '^label .*hardened-images-runner' "$FN/runner-mid.log"
+}
+expect_pass "smoke-test: the runner's ClusterRole and binding appearing mid-run are neither labelled nor a leftover" runner_rbac_mid_run
+expect_fail "smoke-test: next to the runner's own RBAC, a real leftover ClusterRole still fails the run, by name" \
+  "still there after its cleanup: clusterrole.rbac.authorization.k8s.io/smoke-x\. " \
+  fixed_smoke "$FN/runner-left.log" STUB_CANI=yes STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+  STUB_AFTER="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-x' "$RUNNER_OBJS")"
+expect_fail "smoke-test: if it cannot tell who the runner is, the run fails (it could not protect the runner's RBAC)" "who this identity is" \
+  fixed_smoke "$FN/runner-who.log" STUB_CANI=yes STUB_WHOAMI_FAIL=1
+sweep_spares_runner() {
+  : >"$FN/sweep-r.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-r.log" STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+    STUB_SWEEP="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-old' "$RUNNER_OBJS")" \
+    scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -q '^delete clusterrole.rbac.authorization.k8s.io/smoke-old' "$FN/sweep-r.log" &&
+    ! grep -q '^delete .*hardened-images-runner' "$FN/sweep-r.log"
+}
+expect_pass "smoke-sweep: the runner's own ClusterRole and binding are kept, even with a run label; a leftover is swept" sweep_spares_runner
+expect_fail "smoke-sweep: if it cannot tell who the runner is, it fails" "who this identity is" \
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-w.log" STUB_WHOAMI_FAIL=1 STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' scripts/smoke-sweep.sh
+sweep_w_deleted_nothing() { ! grep -q '^delete ' "$FN/sweep-w.log"; }
+expect_pass "smoke-sweep: ... and deletes nothing" sweep_w_deleted_nothing
 
 # ------------------------------------------------------ smoke-openshift.sh
 # Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a
@@ -1788,6 +1891,7 @@ smoke_openshift_contract() {
   local log="$SO/run.log"
   so_run "$log" >/dev/null 2>&1 || return 1
   grep -q "^create $KUBECTL_IMAGE" "$log" &&
+    grep -q "^create $HELM_IMAGE" "$log" &&
     grep -q '^args=registry.example/img@sha256:abc tests/fixtures/image-good$' "$log" &&
     grep -q '^SMOKE_NAMESPACE=\[\]$' "$log" &&
     grep -q '^SMOKE_PROJECT_REQUEST=\[1\]$' "$log" &&
@@ -1797,7 +1901,8 @@ smoke_openshift_contract() {
     ! grep -q "^kubectl=$" "$log"
 }
 KUBECTL_IMAGE=$(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-)
-expect_pass "smoke-openshift: kubectl from the pinned image, a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
+HELM_IMAGE=$(grep '^HELM_IMAGE=' tools.env | cut -d= -f2-)
+expect_pass "smoke-openshift: kubectl and helm from the pinned images,a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
 smoke_openshift_fixed() {
   so_run "$SO/fixed.log" SMOKE_NAMESPACE=certified-images-smoke >/dev/null 2>&1 || return 1
   grep -q '^SMOKE_NAMESPACE=\[certified-images-smoke\]$' "$SO/fixed.log" &&

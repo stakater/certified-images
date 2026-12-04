@@ -1,0 +1,130 @@
+# Builds the factory's patched pipeline tools (ADR-003 decision 12). Today one:
+# Hermeto, tools/hermeto/, until upstream releases the fix (issue #221).
+#
+# Pull request: build only. The build applies the patches and runs the
+# tool's self-test offline, so a patch that no longer applies, or no longer
+# fixes the bug, fails here.
+# Merge to main (or a manual start on main): OUTWARD-FACING. Build, push to
+# ghcr.io/stakater/tools/hermeto under a new tag <upstream version>-<n>
+# (never an existing one), sign with cosign, and print the digest. tools.env
+# is then switched to that digest by a pull request; nothing here edits it.
+name: tools
+
+on:
+  pull_request:
+    paths:
+      - tools/**
+      - scripts/build-tool.sh
+      - scripts/check-tool.sh
+      - .github/workflows/tools.yaml
+  push:
+    branches: [main]
+    paths:
+      - tools/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# bash, named explicitly, runs with pipefail. The default shell does not, and
+# then a failure on the left of a pipe is silently ignored.
+defaults:
+  run:
+    shell: bash
+
+env:
+  TOOL_DIR: tools/hermeto
+  LOCAL_REF: localhost/stakater/tools/hermeto:build
+
+jobs:
+  build:
+    name: build hermeto
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build (patches applied, self-test offline)
+        run: scripts/build-tool.sh "$TOOL_DIR" "$LOCAL_REF"
+
+  publish:
+    name: publish hermeto
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Two publishes must not race for the same tag.
+    concurrency:
+      group: tools-hermeto
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io/stakater/tools/hermeto
+      id-token: write # keyless signing
+    env:
+      REPO: ghcr.io/stakater/tools/hermeto
+      # The package's declared visibility. Public, the owner's decision of
+      # 2026-12-04 (docs/setup.md §1b): pull-request builds and a local
+      # `make image` pull tools without a login. Hermeto is GPL-3.0; its
+      # source is upstream's, and our patches are in tools/hermeto/patches/.
+      VISIBILITY: public
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build (patches applied, self-test offline)
+        id: build
+        run: |
+          version=$(scripts/build-tool.sh "$TOOL_DIR" "$LOCAL_REF")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push under a new tag
+        id: push
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          # Two commands, not a pipe: if the tags cannot be listed, stop.
+          tags=$(scripts/list-tags.sh "$REPO")
+          tag="$VERSION-$(printf '%s\n' "$tags" | scripts/next-release.sh "$VERSION")"
+          scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
+          # A tag is never overwritten (ADR-002 rule 3).
+          scripts/assert-tag-free.sh "$REPO" "$tag"
+          ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO" "$tag")
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # A new package gets the organisation's default visibility, which a
+      # workflow cannot set: fail, and do not sign, if it is more open.
+      - name: Package is not more open than declared
+        run: scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: cosign sign --yes "$REF"
+      - name: The pin for tools.env
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+          TAG: ${{ steps.push.outputs.tag }}
+        run: |
+          pin="HERMETO_IMAGE=$REPO:$TAG@${REF##*@}"
+          echo "$pin"
+          {
+            echo "### Patched Hermeto published"
+            echo "For \`tools.env\`, under \`# renovate: datasource=docker depName=$REPO\`:"
+            echo '```'
+            echo "$pin"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

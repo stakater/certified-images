@@ -265,14 +265,21 @@ empty_namespace() { # <wait: true|false>
   done
 }
 # Every cluster-scoped object of the kinds this identity can list, by kind and
-# name, sorted, without those scripts/leftovers-allowed.txt lets stay.
+# name, sorted, without those scripts/leftovers-allowed.txt lets stay and
+# without the runner's own RBAC (runner_protected, read again each time: it
+# may be applied while a run is in progress).
 snapshot() {
   local out patterns="$STATE/allowed"
   out=$(kubectl get "$cluster_kinds" -o name 2>&1) || {
     printf '%s\n' "$out" >&2
     return 1
   }
+  runner_protected >"$STATE/runner" || {
+    echo "could not tell who this identity is, or read the ClusterRoleBindings, so the runner's own RBAC cannot be told from what a run leaves" >&2
+    return 1
+  }
   sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$ALLOWED" >"$patterns"
+  out=$(printf '%s\n' "$out" | { grep -v '^$' || true; } | { grep -vxFf "$STATE/runner" || true; })
   if [ -s "$patterns" ]; then
     printf '%s\n' "$out" | { grep -v '^$' || true; } | { grep -vEf "$patterns" || true; } | sort
   else
