@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796363386,
+  "image": "netbird-relay",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/netbird-relay@sha256:eeff6ba3333e75a5a9813d0ae3e693d163da158ec7a1f4a0dc30723f80202ec4",
+  "tag": "v0.84.0-6",
+  "commit": "416f420b832eb640d7483c72104c0884debd2357",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47276672562"
+}
