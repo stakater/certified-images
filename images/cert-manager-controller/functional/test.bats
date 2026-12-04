@@ -109,8 +109,12 @@ YAML
     and .data["tls.crt"] != $ca and .data["ca.crt"] == $ca' <<<"$(kubectl -n "$NS" get secret "$LEAF" -o json)"
   assert_success
   # The request the controller made for it was approved, and signed by that Issuer.
-  requests=$(kubectl -n "$NS" get certificaterequests.cert-manager.io -l "cert-manager.io/certificate-name=$LEAF" -o json)
-  run jq -e --arg ca "$CA" '[.items[] | select(.spec.issuerRef.name == $ca)
+  # cert-manager names the Certificate in an annotation of its requests, not a
+  # label (requestmanager_controller.go at v1.21.3).
+  requests=$(kubectl -n "$NS" get certificaterequests.cert-manager.io -o json)
+  run jq -e --arg ca "$CA" --arg leaf "$LEAF" '[.items[]
+    | select(.metadata.annotations["cert-manager.io/certificate-name"] == $leaf)
+    | select(.spec.issuerRef.name == $ca)
     | select(any(.status.conditions[]?; .type == "Approved" and .status == "True"))
     | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))] | length == 1' <<<"$requests"
   assert_success
