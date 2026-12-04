@@ -135,10 +135,24 @@ jobs:
           RELEASE: ${{ steps.release.outputs.release }}
         run: make test-image IMAGE_DIR="$IMAGE_DIR" RELEASE="$RELEASE"
 
+      # The release an upgrade test starts from (T.2 step 2): only for an image
+      # with functional/upgrade.bats, so a private image is not looked up.
+      - name: Previous release
+        id: previous
+        run: |
+          image=""
+          if [ -f "$IMAGE_DIR/functional/upgrade.bats" ]; then
+            image=$(scripts/previous-release.sh "$IMAGE_DIR")
+            echo "Upgrade test from: ${image:-nothing published yet}"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
       # Runs the image as a pod under restricted pod security and asks it to
       # serve. An approximation of OpenShift, not OpenShift (story P.2b).
       - name: Smoke test on a local cluster
-        run: make smoke IMAGE_DIR="$IMAGE_DIR"
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.image }}
+        run: make smoke IMAGE_DIR="$IMAGE_DIR" PREVIOUS="$PREVIOUS"
 
       - name: SBOMs and CVE gate
         run: make scan IMAGE_DIR="$IMAGE_DIR"

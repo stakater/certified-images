@@ -440,6 +440,33 @@ if [ -d "$DIR/functional" ]; then
   MUTANT=""
 fi
 
+# Upgrade (story T.2 step 2): the previous published release hands its data
+# over to this build. functional/upgrade.bats deploys TEST_PREVIOUS_IMAGE
+# itself, with persistent storage, writes data through its API, moves the
+# workload to TEST_IMAGE and checks the data and the API. SMOKE_PREVIOUS_IMAGE
+# is given by the pipeline (scripts/previous-release.sh); none is published
+# yet for a new image. Then the same test with the stand-in as the new image
+# must fail, as for the functional test.
+if [ -f "$DIR/functional/upgrade.bats" ]; then
+  BATS_RUN=${SMOKE_BATS:-$ROOT/scripts/bats.sh}
+  if [ -z "${SMOKE_PREVIOUS_IMAGE:-}" ]; then
+    echo "--- upgrade test not run: no previous release given (SMOKE_PREVIOUS_IMAGE); none is published yet, or this run does not upgrade"
+  else
+    echo "--- upgrade test: $SMOKE_PREVIOUS_IMAGE -> the image under test"
+    if TEST_PREVIOUS_IMAGE="$SMOKE_PREVIOUS_IMAGE" test_env "$BATS_RUN" "$DIR/functional/upgrade.bats"; then
+      echo "ok   - upgrade: the previous release hands over to this build, with its data"
+    else
+      fail "upgrade test failed: this build does not take over from the previous release ($SMOKE_PREVIOUS_IMAGE) with its data"
+    fi
+    MUTANT=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
+    if TEST_PREVIOUS_IMAGE="$SMOKE_PREVIOUS_IMAGE" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$BATS_RUN" "$DIR/functional/upgrade.bats" >/dev/null 2>&1; then
+      fail "upgrade mutation: the upgrade test passes even when the new image does nothing (upgrading to $MUTANT): it does not test the upgrade"
+    fi
+    echo "ok   - control: upgrading to an image that does nothing fails the upgrade test"
+    MUTANT=""
+  fi
+fi
+
 if [ -d "$DIR/functional" ]; then
   echo "smoke-test: $NAME works and does its job on this cluster under restricted pod security"
 else
