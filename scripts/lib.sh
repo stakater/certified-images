@@ -55,6 +55,10 @@ cluster_listable_kinds() {
   rules=$(kubectl auth can-i --list 2>/dev/null) || return 1
   kinds=$(kubectl api-resources --namespaced=false --verbs=list -o name 2>/dev/null) || return 1
   for kind in $kinds; do
+    # OpenShift's ProjectRequest is create-only: "list" answers with a Status
+    # (may this user request a project?), which kubectl prints as
+    # status/<unknown>, and the sweep then fails to delete it (2026-12-04).
+    [ "$kind" != projectrequests.project.openshift.io ] || continue
     awk -v kind="$kind" '
       BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
       NR == 1 { next }
