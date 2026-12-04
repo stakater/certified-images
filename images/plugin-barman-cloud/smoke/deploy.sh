@@ -94,8 +94,10 @@ jq -n --arg image "${RUSTFS_IMAGE:?RUSTFS_IMAGE must be set (tools.env)}" --arg 
   { apiVersion: "v1", kind: "Pod", metadata: { name: "s3", labels: { "stakater.com/fixture": "s3" } },
     spec: {
       automountServiceAccountToken: false,
-      securityContext: { runAsNonRoot: true, runAsUser: (if $uid == "" then 10001 else ($uid | tonumber) end),
-        runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } },
+      # No UID given (OpenShift): the cluster assigns UID and fsGroup; the
+      # restricted-v2 SCC refuses a UID or fsGroup outside the project range.
+      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), fsGroup: 0 } end)),
       containers: [ {
         name: "s3", image: $image, command: [ "/usr/bin/rustfs" ],
         env: ([ { name: "RUSTFS_ADDRESS", value: ":9000" }, { name: "RUSTFS_VOLUMES", value: "/data" },
