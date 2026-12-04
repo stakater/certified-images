@@ -35,6 +35,18 @@ possible before any CI exists.*
   `scripts/new-image.sh`; it fails on a deliberately broken fixture for each;
   a Claude Code edit hook runs it after edits to those files.
 
+**Story DX.3 — a pull request tests only what it can affect** 👍 *(approved by the owner 2026-12-04: "test only what changed"; planning: [dx3-pr-tests-what-changed](planning/dx3-pr-tests-what-changed.md))*
+*As the factory team, I want a pull request that changes one image to build
+and test that image, its stacks and the images whose tests use it, so that a
+one-image change does not wait about 45 minutes for 28 images it cannot have
+changed.*
+- **Done:** `scripts/pr-images.sh` lists what a pull request must test: the
+  changed images, the images whose own files name them, and the stacks of all
+  of those; a stack change tests the stack and its images; docs test nothing;
+  any other file tests everything, as before. `images.yaml` uses it on pull
+  requests and tests everything otherwise. Each rule has a case in
+  `tests/run.sh`.
+
 ## Phase 1 — walking skeleton: OpenCost
 
 **Story P.1 — a pull request builds OpenCost hermetically** 🔨 *(planning: [p1-opencost-pr-build](planning/p1-opencost-pr-build.md))*

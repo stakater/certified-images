@@ -1,4 +1,5 @@
-# Builds and checks every image in images/ on pull requests, by calling the
+# Builds and checks the images a pull request can affect (scripts/pr-images.sh;
+# every image when it touches anything shared), by calling the
 # reusable factory pipeline (ADR-006: this repo is its first caller).
 # No secrets, nothing published.
 name: images
@@ -45,18 +46,24 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: List image directories
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+      - name: List the images and stacks this run must test
         id: list
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          # Only plain lowercase slugs: the name becomes a matrix value and a make argument.
-          dirs=$(find images -mindepth 2 -maxdepth 2 -name image.yaml -exec dirname {} \; | sort |
-            grep -E '^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$' | jq -R . | jq -cs .)
+          # A pull request tests only what it can affect, against the base it
+          # merges into (story DX.3). Anything else, a manual start included,
+          # tests everything: an all-zero base.
+          base=0000000000000000000000000000000000000000
+          if [ "$EVENT" = pull_request ]; then base=$(git rev-parse HEAD^1); fi
+          out=$(scripts/pr-images.sh "$base" HEAD)
+          dirs=$(jq -c .dirs <<<"$out")
+          stacks=$(jq -c .stacks <<<"$out")
           echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
-          echo "Images: $dirs"
-          # Stacks: images that only work together (story E.1).
-          stacks=$(find stacks -mindepth 2 -maxdepth 2 -name images -exec dirname {} \; 2>/dev/null | sort |
-            { grep -E '^stacks/[a-z0-9]([a-z0-9-]*[a-z0-9])?$' || true; } | jq -R . | jq -cs .)
           echo "stacks=$stacks" >> "$GITHUB_OUTPUT"
+          echo "Images: $dirs"
           echo "Stacks: $stacks"
 
   hermetic:
