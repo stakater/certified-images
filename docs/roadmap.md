@@ -294,6 +294,18 @@ nobody approved is stopped where it is added and not found by a customer.*
 - **Next:** SA-9804, the pull-request check in SCO's catalog and compositions,
   calls `approved.sh check`, in report mode first.
 
+**Story A.2 — the approved list follows each publish, through a pull request** 📝 *(asked for by the owner 2026-12-04; to be approved on its pull request; planning: [a2-approved-list-follows-publish](planning/a2-approved-list-follows-publish.md); decision: ADR-011, unchanged)*
+*As the factory team, I want each publish to open the pull request that adds
+its new digests to `approved/images.yaml`, so that the list keeps up with the
+images we publish without anyone copying digests by hand.*
+- **Done:** `scripts/approved-add.sh` adds a digest to a factory entry, or a
+  new factory entry, keeping the file's comments, refuses any other entry, and
+  is idempotent, each shown in `tests/run.sh`; after a publish, one pull
+  request on `auto/approved-<run id>` lists each image, tag and digest; a
+  person merges it.
+- **Human step:** "Allow GitHub Actions to create and approve pull requests"
+  (`docs/setup.md` 2a).
+
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
@@ -313,6 +325,32 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Done:** every publish writes the note, attaches it to the image as a
   signed attestation, opens a GitHub Release for the tag, and the catalogue
   site shows it per release.
+
+**Story Y.1 — Python images: the barman-cloud sidecar of plugin-barman-cloud** 📝 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own)*
+*As SCO, which backs its PostgreSQL databases up with the Barman Cloud plugin,
+I want the plugin's sidecar image built here too, so that every image the
+plugin puts into a PostgreSQL pod is rebuilt from source and gated like the
+rest, not pulled from upstream.*
+- **Today:** `images/plugin-barman-cloud` is the plugin's operator-side image
+  (Go). The plugin injects a second image into every PostgreSQL pod,
+  upstream's `plugin-barman-cloud-sidecar`: the same Go binary plus Barman
+  Cloud, a Python program, in a Python virtual environment. The factory has
+  no Python build, so the functional test uses upstream's sidecar as a
+  fixture (`BARMAN_CLOUD_SIDECAR_IMAGE` in `tools.env`), and SCO would pull it
+  from upstream.
+- **Needed:** Hermeto's `pip` fetcher with hashes (`--require-hashes`; ADR-003
+  names the fetcher, nothing uses it yet), and a test that a requirement
+  without a hash fails the prefetch; a Python template in `scripts/templates/`
+  (a build stage that installs into a virtual environment offline, a UBI
+  runtime with Python); the sidecar's requirements as a lock with hashes
+  (upstream's `containers/sidecar-requirements.txt` pins versions, ⚠️ hashes
+  not checked); its native libraries (libpq, lz4, snappy) from UBI RPMs, which
+  needs the `rpm` fetcher or a base that has them; and a scanner that sees the
+  Python packages, which trivy and grype both read from a virtual
+  environment (⚠️ not tried here).
+- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically, passes
+  both scanners and preflight, and replaces upstream's sidecar in the
+  plugin's functional test; the fixture pin is removed.
 
 **Story P.3 — MTO installs OpenCost from a mirror** 📝
 *As a customer with an air-gapped cluster, I want MTO to deploy OpenCost from my

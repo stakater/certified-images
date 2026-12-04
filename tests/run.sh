@@ -91,6 +91,11 @@ expect_fail "shellcheck rejects a bad script" "SC[0-9]+" \
   make -s lint-shell SHELL_SCRIPTS="$FIX/bad/bad.sh"
 expect_fail "actionlint rejects a bad workflow" "bad.yaml" \
   make -s lint-workflows WORKFLOWS="$FIX/bad/workflows/bad.yaml"
+# zizmor (Hardened Actions, SA-9820): the fixture checks out a pull request's
+# code under pull_request_target, puts its title into a script, and uses an
+# action by tag.
+expect_fail "zizmor rejects an insecure workflow" "dangerous-triggers|template-injection|unpinned-uses" \
+  make -s lint-workflows-security WORKFLOWS="$FIX/bad/workflows/insecure.yaml"
 expect_fail "renovate validator rejects a bad config" "" \
   make -s check-renovate RENOVATE_CONFIG="$FIX/bad/renovate.json"
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
@@ -937,6 +942,65 @@ every_workflow_job_uses_pipefail() {
   done
 }
 expect_pass "workflows: every workflow with run steps sets shell: bash (pipefail)" every_workflow_job_uses_pipefail
+
+# Hardened Actions (Jira SA-9816, docs/hardened-actions.md). Each rule runs on
+# the real workflows and on a broken one, so it is shown to fail. Arguments:
+# workflow files.
+WORKFLOW_FILES=(.github/workflows/*.yaml)
+# SA-9819: a read-only token unless a job asks for more. A reusable workflow
+# (only workflow_call) leaves it out: its caller's grant is the ceiling.
+workflows_declare_permissions() {
+  local f triggers bad=0
+  for f in "$@"; do
+    if grep -nE '^[[:space:]]*permissions:[[:space:]]*write-all' "$f"; then
+      echo "$f: write-all"
+      bad=1
+    fi
+    grep -qE '^permissions:' "$f" && continue
+    triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { sub(/:.*/, ""); sub(/^ +/, ""); print }' "$f")
+    [ "$triggers" = workflow_call ] && continue
+    echo "$f: no top-level permissions"
+    bad=1
+  done
+  return $bad
+}
+expect_pass "workflows: every workflow declares top-level permissions, none write-all" \
+  workflows_declare_permissions "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a workflow with write-all is rejected" "write-all" \
+  workflows_declare_permissions "$FIX/bad/workflows/insecure.yaml"
+sed '/^permissions:/d' "$FIX/bad/workflows/insecure.yaml" >"$TMP/no-permissions.yaml"
+expect_fail "workflows: a workflow without top-level permissions is rejected" "no top-level permissions" \
+  workflows_declare_permissions "$TMP/no-permissions.yaml"
+
+# SA-9821: harden-runner is the first step of every job, so it sees all egress.
+jobs_start_with_harden_runner() {
+  awk '
+    /^ +steps:$/ { want = 1; next }
+    want && /^ *(#.*)?$/ { next }
+    want {
+      if ($0 !~ /^ +- uses: step-security\/harden-runner@/) { print FILENAME ":" FNR ": first step is not harden-runner: " $0; bad = 1 }
+      want = 0
+    }
+    END { exit bad }
+  ' "$@"
+}
+expect_pass "workflows: every job's first step is harden-runner" \
+  jobs_start_with_harden_runner "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a job that does not start with harden-runner is rejected" "first step is not harden-runner" \
+  jobs_start_with_harden_runner "$FIX/bad/workflows/insecure.yaml"
+
+# SA-9818: every action by a full commit SHA, with the version in a comment,
+# which Renovate keeps current. This repository's own reusable workflows (./)
+# are this commit.
+actions_pinned_by_sha() {
+  ! grep -nE '^[[:space:]]*(- )?uses:' "$@" |
+    grep -vE 'uses: \./' |
+    grep -vE 'uses: [^ @]+@[0-9a-f]{40} # v[0-9][^ ]*( |$)'
+}
+expect_pass "workflows: every action is pinned by commit SHA with a version comment" \
+  actions_pinned_by_sha "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: an action used by tag is rejected" "actions/checkout@v6" \
+  actions_pinned_by_sha "$FIX/bad/workflows/insecure.yaml"
 expect_fail "list-tags: success with output that is not a list of tags is an error" "could not list tags" \
   list_tags 0 'Error: something went wrong'
 
@@ -1275,6 +1339,12 @@ expect_pass "latest-release: the highest release of the version" latest v1.2.3 v
 expect_pass "latest-release: other versions and signature tags are ignored" \
   latest v1.2.3 v1.2.3-2 v1.2.4-7 v1.2.3-2 sha256-abc v1.2.3-rc1 latest
 expect_pass "latest-release: nothing published prints nothing" latest v1.2.3 "" v1.2.2-1 ""
+# --any: the newest release of any version, the one an upgrade starts from (T.2 step 2)
+expect_pass "latest-release --any: the newest version wins, by version order, not text order" \
+  latest --any v1.10.0-1 v1.9.0-7 v1.10.0-1 v1.2.0-3 sha256-abc latest
+expect_pass "latest-release --any: within a version, the highest release" latest --any v2.0.0-11 v2.0.0-9 v2.0.0-11 v2.0.0-2
+expect_pass "latest-release --any: a pre-release version is a version too" latest --any v2.0.0-beta.3-2 v2.0.0-beta.3-2 sha256-x.sig
+expect_pass "latest-release --any: nothing published prints nothing" latest --any "" sha256-abc latest
 
 # scan-findings.sh: trivy's report as one line per finding
 findings() { scripts/scan-findings.sh "$1"; }
@@ -1535,6 +1605,36 @@ expect_fail "mutation: a test that cannot run twice on the real image fails, bef
 d=$(ft_image twice "$REAL_TEST")
 expect_pass "mutation: a test that passes twice on the real image says so" \
   bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the functional test passes a second time'"
+
+# Upgrade (T.2 step 2): with functional/upgrade.bats and a previous release,
+# the smoke test runs the upgrade test with TEST_PREVIOUS_IMAGE and the image
+# under test, then again with the stand-in as the new image, which must fail.
+# bats itself is stubbed (SMOKE_BATS): the stub runs the file as a script.
+# shellcheck disable=SC2016 # the stub expands $1 itself
+printf '#!/usr/bin/env bash\nbash "$1"\n' >"$FT/bin/bats-stub" && chmod +x "$FT/bin/bats-stub"
+up_image() { # <name> <upgrade test body>
+  local dir
+  dir=$(ft_image "$1" "$REAL_TEST")
+  printf '%s\n' "$2" >"$dir/functional/upgrade.bats"
+  echo "$dir"
+}
+upsmoke() { PATH="$FT/bin:$PATH" SMOKE_BATS="$FT/bin/bats-stub" scripts/smoke-test.sh registry.example/img@sha256:abc "$@"; }
+# shellcheck disable=SC2016 # for the generated test
+UP_REAL='[ "$TEST_PREVIOUS_IMAGE" = registry.example/img@sha256:old ] && [ "$TEST_IMAGE" = registry.example/img@sha256:abc ] && echo "ok   - data kept"'
+d=$(up_image up-real "$UP_REAL")
+expect_pass "upgrade: given a previous release, the upgrade test runs from it to the image under test, and passes" \
+  bash -c "$(declare -f upsmoke); FT='$FT'; SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old upsmoke '$d' 2>&1 | grep -q 'ok   - upgrade: the previous release hands over to this build'"
+expect_pass "upgrade: and upgrading to the stand-in must fail, and does" \
+  bash -c "$(declare -f upsmoke); FT='$FT'; SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old upsmoke '$d' 2>&1 | grep -q 'control: upgrading to an image that does nothing fails the upgrade test'"
+d=$(up_image up-useless 'echo "checked nothing"')
+expect_fail "upgrade: an upgrade test that passes whatever the new image is fails" "passes even when the new image does nothing" \
+  env SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old bash -c "$(declare -f upsmoke); FT='$FT'; upsmoke '$d'"
+d=$(up_image up-fails 'echo "the secret is gone" >&2; exit 1')
+expect_fail "upgrade: a failing upgrade test fails the smoke test, with its reason" "the secret is gone" \
+  env SMOKE_PREVIOUS_IMAGE=registry.example/img@sha256:old bash -c "$(declare -f upsmoke); FT='$FT'; upsmoke '$d'"
+d=$(up_image up-none "$UP_REAL")
+expect_pass "upgrade: with no previous release, it says the upgrade was not tested, and why" \
+  bash -c "$(declare -f upsmoke); FT='$FT'; upsmoke '$d' 2>&1 | grep -q 'upgrade test not run: no previous release'"
 
 # smoke/deploy.sh: an image that cannot be tested as one bare pod (it needs an
 # init step, or its own chart) deploys itself. The smoke test then skips its
@@ -2015,6 +2115,67 @@ report_counts() {
     grep -q '1 approved, 2 to change, 1 to rebuild, 1 to remove, 1 open' <<<"$out"
 }
 expect_pass "approved: report gives each image in use its status, and the counts" report_counts
+
+# Story A.2: a publish adds its digest to the list, through a pull request.
+# approved-add.sh edits the file as text, so comments and layout survive.
+NEW_DIGEST="sha256:5555555555555555555555555555555555555555555555555555555555555555"
+# add_copy <case>: a fresh copy of the good list to add to
+add_copy() {
+  cp "$APL" "$APD/add-$1.yaml"
+  echo "$APD/add-$1.yaml"
+}
+# A new digest of an existing entry is one added line under its dmap; the
+# older digests stay approved.
+add_existing() {
+  local f out
+  f=$(add_copy existing)
+  APPROVED_LIST="$f" scripts/approved-add.sh pushgateway "$NEW_DIGEST" v1.11.4-3 >/dev/null || return 1
+  out=$(diff "$APL" "$f")
+  if [ "$(grep -c '^>' <<<"$out")" != 1 ] || grep -q '^<' <<<"$out"; then
+    echo "$out"
+    return 1
+  fi
+  scripts/yaml-to-json.sh "$f" | jq -e --arg d "$NEW_DIGEST" '
+    .images[] | select(.name == "pushgateway") | .dmap
+    | .[$d] == ["v1.11.4-3"] and has("sha256:2222222222222222222222222222222222222222222222222222222222222222")
+      and has("sha256:3333333333333333333333333333333333333333333333333333333333333333")' >/dev/null
+}
+expect_pass "approved-add: a new digest is added to an existing factory entry, and the old ones stay" add_existing
+# A factory image with no entry gets one, its purpose from image.yaml.
+add_new() {
+  local f summary
+  f=$(add_copy new)
+  APPROVED_LIST="$f" scripts/approved-add.sh opencost "$NEW_DIGEST" v1.121.5-12 >/dev/null || return 1
+  summary=$(scripts/yaml-to-json.sh images/opencost/image.yaml | jq -r .summary)
+  scripts/yaml-to-json.sh "$f" | jq -e --arg d "$NEW_DIGEST" --arg p "$summary" '
+    [.images[] | select(.name == "opencost")] == [{
+      name: "opencost", purpose: $p, source: "factory",
+      repository: "ghcr.io/stakater/ubi/opencost", dmap: { ($d): ["v1.121.5-12"] } }]' >/dev/null &&
+    scripts/approved.sh lint "$f" >/dev/null
+}
+expect_pass "approved-add: a factory image with no entry gets one, and the list passes lint" add_new
+expect_fail "approved-add: a redhat entry is never touched" "only factory" \
+  env APPROVED_LIST="$(add_copy redhat)" scripts/approved-add.sh oauth2-proxy "$NEW_DIGEST" v4.23
+expect_fail "approved-add: a stakater entry is never touched" "only factory" \
+  env APPROVED_LIST="$(add_copy stakater)" scripts/approved-add.sh console "$NEW_DIGEST" v1.0.1
+expect_fail "approved-add: a malformed digest is refused" "sha256" \
+  env APPROVED_LIST="$(add_copy bad-digest)" scripts/approved-add.sh pushgateway sha256:5555 v1.11.4-3
+expect_fail "approved-add: tag latest is refused" "latest" \
+  env APPROVED_LIST="$(add_copy latest)" scripts/approved-add.sh pushgateway "$NEW_DIGEST" latest
+expect_fail "approved-add: a name with no images/<name> is refused" "images/nosuch" \
+  env APPROVED_LIST="$(add_copy nosuch)" scripts/approved-add.sh nosuch "$NEW_DIGEST" v1
+# Twice is the same as once, for an existing entry and for a new one.
+add_twice() {
+  local f once
+  f=$(add_copy twice)
+  APPROVED_LIST="$f" scripts/approved-add.sh pushgateway "$NEW_DIGEST" v1.11.4-3 >/dev/null &&
+    APPROVED_LIST="$f" scripts/approved-add.sh opencost "$NEW_DIGEST" v1.121.5-12 >/dev/null || return 1
+  once=$(cat "$f")
+  APPROVED_LIST="$f" scripts/approved-add.sh pushgateway "$NEW_DIGEST" v1.11.4-3 >/dev/null &&
+    APPROVED_LIST="$f" scripts/approved-add.sh opencost "$NEW_DIGEST" v1.121.5-12 >/dev/null &&
+    [ "$(cat "$f")" = "$once" ]
+}
+expect_pass "approved-add: a second run changes nothing" add_twice
 
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }

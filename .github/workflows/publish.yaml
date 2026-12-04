@@ -40,6 +40,9 @@ jobs:
     outputs:
       dirs: ${{ steps.list.outputs.dirs }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -76,11 +79,14 @@ jobs:
       packages: write # push to GHCR (staging)
       id-token: write # keyless signing and provenance
       attestations: write # build provenance
-    uses: ./.github/workflows/build-certify.yaml
+    uses: ./.github/workflows/build-certify.yaml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ syntax (rhysd/actionlint#711); switch when it parses it
     with:
       image-dir: ${{ matrix.dir }}
       publish: true
-    secrets: inherit
+    secrets:
+      RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
+      RH_REGISTRY_KEYS: ${{ secrets.RH_REGISTRY_KEYS }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   # Adds each published release's test record to the history branch
   # (T.2 step 6). The one job that may write: it runs no image and no test,
@@ -93,6 +99,9 @@ jobs:
     permissions:
       contents: write # push to the test-history branch
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -108,3 +117,87 @@ jobs:
           [ -d "$RUNNER_TEMP/records" ] || { echo "No records."; exit 0; }
           HISTORY_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             scripts/history-push.sh "$RUNNER_TEMP/records"
+
+  # Story A.2: opens one pull request that adds this run's published digests
+  # to approved/images.yaml (ADR-011). A person reviews and merges it; this job
+  # never merges. It runs no image: it edits one file and opens the request.
+  approve:
+    needs: [changed, publish]
+    if: ${{ always() && needs.changed.outputs.dirs != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the auto/approved-<run id> branch
+      pull-requests: write # open its pull request
+      actions: write # start verify on that branch: a PR opened by a workflow does not start it (owner, 2026-12-04)
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # main, not the run's commit: the pull request is against main, and a
+      # run started by hand may be on another branch.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: published-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/published
+      - name: Add the published digests
+        id: add
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -d "$RUNNER_TEMP/published" ] || { echo "Nothing was published."; exit 0; }
+          names=""
+          {
+            echo "The publish run $RUN_URL released these images to GHCR:"
+            echo
+            echo "| Image | Tag | Digest |"
+            echo "|---|---|---|"
+          } > "$RUNNER_TEMP/pr.md"
+          for f in "$RUNNER_TEMP"/published/*; do
+            read -r name digest tag < "$f"
+            scripts/approved-add.sh "$name" "$digest" "$tag"
+            names="${names:+$names, }$name"
+            echo "| \`$name\` | \`$tag\` | \`$digest\` |" >> "$RUNNER_TEMP/pr.md"
+          done
+          {
+            echo
+            echo "\`scripts/approved-add.sh\` added each digest to its factory entry in \`approved/images.yaml\`. Older digests stay approved until someone removes them (ADR-011, story A.2)."
+            echo
+            echo "**Review before merging: a merge approves these digests for Stakater products.** \`verify\` is started on this branch by the run that opened it."
+          } >> "$RUNNER_TEMP/pr.md"
+          if git diff --quiet -- approved/images.yaml; then
+            echo "The list already has every digest; no pull request."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "names=$names" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Push the branch and open the pull request
+        if: ${{ steps.add.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAMES: ${{ steps.add.outputs.names }}
+          BRANCH: auto/approved-${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$BRANCH"
+          git add -- approved/images.yaml
+          git commit -q -m "Approved list: add $NAMES releases
+
+          Added by publish run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          with scripts/approved-add.sh (story A.2). Not reviewed by a person yet."
+          # The branch belongs to this run; a re-run of it replaces the branch.
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')" ]; then
+            gh pr create --head "$BRANCH" --base main \
+              --title "Approved list: add $NAMES releases" \
+              --body-file "$RUNNER_TEMP/pr.md" ||
+              echo "::warning title=Pull request not opened::Branch $BRANCH is pushed, but the pull request could not be opened. Is 'Allow GitHub Actions to create and approve pull requests' enabled (docs/setup.md 2a)?"
+          fi
+          # A pull request opened with this run's token starts no workflow; start verify on it, as the re-scan does.
+          gh workflow run verify --ref "$BRANCH" || echo "::warning title=verify not started::run it on $BRANCH by hand"

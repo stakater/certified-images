@@ -54,7 +54,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 25 of 27 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 29 of 31 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
@@ -72,6 +72,7 @@ Images:
 | `provider-vault` | upbound/provider-vault, a Crossplane provider for Vault and OpenBao (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-vault`, public by declaration; nothing published yet | No component yet |
 | `function-kcl` | crossplane-contrib/function-kcl **and** kcl-lang/kcl: the function (Go) and its KCL engine (Rust), both built here (**Crossplane package**, `kind: xpkg`; story K.1) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-kcl`, public by declaration; nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
+| `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
 | `opencost` | opencost/opencost | Yes | `ghcr.io/stakater/ubi/opencost`, public by declaration | Submitted 2026-11-27: `v1.121.5-6` is on Red Hat's registry, signed, certification in progress. Not published until export approval; then `registry.connect.redhat.com/stakater/opencost` |
 | `dex` | dexidp/dex | Yes | `ghcr.io/stakater/ubi/dex`, public by declaration | No component yet |
 | `kube-state-metrics` | kubernetes/kube-state-metrics | Yes | `ghcr.io/stakater/ubi/kube-state-metrics`, public by declaration | No component yet |
@@ -83,7 +84,9 @@ Images:
 | `kcp` | kcp-dev/kcp (server, front proxy, virtual workspaces, cache server; no kubectl) | Yes | `ghcr.io/stakater/ubi/kcp`, public by declaration | No component yet |
 | `kcp-operator` | kcp-dev/kcp-operator: deploys kcp (our `kcp` image) from RootShard resources. ⚠️ The kcp pods it makes do not meet restricted pod security (see its `image.yaml`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kcp-operator`, public by declaration | No component yet |
 | `cloudnative-pg` | cloudnative-pg/cloudnative-pg: the PostgreSQL operator. Tested running Red Hat's hardened PostgreSQL 18.7 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cloudnative-pg`, public by declaration; nothing published yet | No component yet |
+| `plugin-barman-cloud` | cloudnative-pg/plugin-barman-cloud: the plugin's operator-side image (Go). Tested backing up and restoring a database on our CloudNativePG. **Not built: its sidecar image** (Python), which comes from upstream until story Y.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/plugin-barman-cloud`, public by declaration; nothing published yet | No component yet |
 | `kubectl` | kubernetes/kubernetes: kubectl with bash and the usual text tools, for SCO's jobs (in place of `oc`, which needs a Red Hat login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kubectl`, public by declaration; nothing published yet | No component yet |
+| `kube-rbac-proxy` | kube-rbac-proxy/kube-rbac-proxy: the RBAC-checking HTTPS proxy SCO runs as the metrics sidecar of group-sync-operator (in place of Red Hat's, which needs a login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kube-rbac-proxy`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-controller` | cert-manager/cert-manager, the controller. For SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-controller`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-cainjector` | cert-manager/cert-manager, the CA injector (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-cainjector`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-webhook` | cert-manager/cert-manager, the admission webhook (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-webhook`, public by declaration; nothing published yet | No component yet |
@@ -324,6 +327,7 @@ stacks/<name>/                  # images that only work together: the list, and 
 site/                           # the public catalogue site's pages; scripts/site-data.sh generates its data
 approved/images.yaml            # the approved list: which image digests Stakater products may use (ADR-011)
 approved/in-use/<product>.yaml  # what a product runs today, and the approved entry each image moves to
+scripts/approved-add.sh         # adds a published factory digest to the list; publish.yaml's approve job opens the PR (story A.2)
 scripts/                        # one script per pipeline step; the same scripts run locally and in CI
 scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
@@ -375,6 +379,8 @@ On a merge to `main` that touches an image (`publish.yaml`), the same job contin
 13. **Sign and attest** that reference, then **submit**.
 
 If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the run says what is missing and stops after stage 1.
+
+**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh` and opens one pull request, on `auto/approved-<run id>`. A person reviews and merges it (ADR-011, story A.2).
 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 

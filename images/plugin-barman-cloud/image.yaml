@@ -1,0 +1,92 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04 (issue #118):
+#   (a) no Red Hat image we may ship: Red Hat's catalog API lists no repository
+#       matching "barman" (any registry, Red Hat Hardened Images included).
+#       The CloudNativePG entries it has are EDB's certified operator and
+#       plugin (EDB's products) and ODF's operator (licensed with ODF only);
+#   (b) Apache-2.0: LICENSE at v0.16.0, for the whole repository, the plugin
+#       included;
+#   (c) maintained: v0.16.0 released 2026-11-09;
+#   (d) SCO deploys it (it runs v0.15.1 today).
+#   Lockfile: go.sum is committed.
+kind: container
+name: plugin-barman-cloud
+displayName: Stakater build of plugin-barman-cloud
+summary: "CloudNativePG Barman Cloud plugin rebuilt from source on Red Hat UBI"
+description: >-
+  The Barman Cloud plugin for CloudNativePG backs PostgreSQL clusters up to object storage (S3, Azure Blob Storage, Google Cloud Storage) and restores them from it: base backups, WAL archiving and point-in-time recovery. This is the plugin's operator-side image. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [cloudnative-pg, cnpg, barman, postgresql, postgres, backup, restore, s3]
+
+upstream:
+  repo: https://github.com/cloudnative-pg/plugin-barman-cloud
+  # renovate: datasource=github-tags depName=cloudnative-pg/plugin-barman-cloud
+  version: v0.16.0
+  commit: cd3b9faeb18466bc1195688589dc20db2b247f15   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# What this is, against upstream's two images:
+#   - Upstream's plugin image (containers/Dockerfile.plugin) holds one binary,
+#     cmd/manager, as /manager. The same binary has four subcommands:
+#     "operator" (what this image's deployment runs), "instance", "restore"
+#     and "healthcheck" (run inside PostgreSQL pods, from the sidecar image).
+#     We build exactly that.
+#   - Upstream's sidecar image (containers/Dockerfile.sidecar), which the
+#     plugin injects into every PostgreSQL pod, also carries Barman Cloud, a
+#     Python program. It is NOT built here: the factory has no pip fetcher
+#     yet (roadmap, "Python images"). The functional test uses upstream's
+#     sidecar image as a fixture (BARMAN_CLOUD_SIDECAR_IMAGE in tools.env).
+# Differences from upstream's plugin image, on purpose:
+#   - UBI minimal in place of UBI micro, and USER 1001 in place of 65532.
+#   - Upstream compiles no version in with flags (go build -a -o manager);
+#     the version is a constant in the source. We add -trimpath -s -w.
+#   - /licenses has upstream's LICENSE (upstream's image has none).
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net, found by the CVE gate
+      on this image's first build (2026-12-04). go get raises x/net to the
+      fixed version and the x/ modules it requires with it (sync, term, text,
+      tools). Drop this when an upstream release carries it.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.62.0
+      - golang.org/x/sync v0.23.0 -> v0.24.0
+      - golang.org/x/term v0.46.0 -> v0.47.0
+      - golang.org/x/text v0.42.0 -> v0.43.0
+      - golang.org/x/tools v0.49.0 -> v0.51.0
+    upstreamPR: none needed; upstream main already has golang.org/x/net v0.62.0 (checked 2026-12-04), not yet released
+
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is a constant in the source (internal/cnpgi/metadata) that the plugin reports to CloudNativePG over its plugin API, but no flag prints it (tried --help, version, --version on 2026-12-04). The functional test reads it from the Cluster's status instead.
+
+# Smoke test: it needs cert-manager (for its TLS certificates) and a
+# CloudNativePG operator in the same namespace, so it deploys itself
+# (smoke/deploy.sh) from upstream's own manifest at the pinned commit, under
+# restricted pod security, with no route to the internet. functional/test.sh
+# then backs a PostgreSQL database up to an S3 store through it and restores it.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO backs its PostgreSQL databases up with it (issue #118)

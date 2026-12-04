@@ -148,7 +148,7 @@ images:
   - reference: ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.15.1
     usedBy: cloudnative-postgres-operator chart (PostgreSQL backup and restore)
     group: rebuild
-    decision: rebuild in the factory. The plugin is Go; its sidecar is Python with native packages and needs a story of its own
+    decision: rebuild in the factory. The plugin (Go, v0.16.0) is images/plugin-barman-cloud; its sidecar (upstream's plugin-barman-cloud-sidecar, injected into every PostgreSQL pod) is Python with native packages and is story Y.1 (Draft)
     tracking: "hardened-images#118, SA-9827"
   - reference: quay.io/openbao/openbao:2.7.2
     usedBy: openbao chart
@@ -282,7 +282,7 @@ images:
   - reference: quay.io/redhat-cop/kube-rbac-proxy:v0.11.0
     usedBy: cert-utils, group-sync and volume-expander charts (sidecar for metrics)
     group: rebuild
-    decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Or drop the sidecar if nothing scrapes those metrics
+    decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Needed for group-sync-operator (#121); the other two operators fail admission (#126, #127)
     tracking: "hardened-images#134, SA-9835"
   - reference: quay.io/openshift/origin-oauth-proxy
     usedBy: rh-openshift-alertmanager chart (untagged)

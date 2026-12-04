@@ -35,6 +35,16 @@ on:
         required: false
         type: boolean
         default: false
+    # Named, not inherited: the pipeline sees only the secrets it uses. All
+    # optional: a pull-request run has none, and a missing one is reported
+    # by the step that needs it.
+    secrets:
+      RH_PYXIS_TOKEN:
+        required: false
+      RH_REGISTRY_KEYS:
+        required: false
+      SLACK_WEBHOOK_URL:
+        required: false
 
 # bash, named explicitly, runs with pipefail. The default shell does not, and
 # then a failure on the left of a pipe is silently ignored.
@@ -54,6 +64,9 @@ jobs:
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -135,10 +148,24 @@ jobs:
           RELEASE: ${{ steps.release.outputs.release }}
         run: make test-image IMAGE_DIR="$IMAGE_DIR" RELEASE="$RELEASE"
 
+      # The release an upgrade test starts from (T.2 step 2): only for an image
+      # with functional/upgrade.bats, so a private image is not looked up.
+      - name: Previous release
+        id: previous
+        run: |
+          image=""
+          if [ -f "$IMAGE_DIR/functional/upgrade.bats" ]; then
+            image=$(scripts/previous-release.sh "$IMAGE_DIR")
+            echo "Upgrade test from: ${image:-nothing published yet}"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
       # Runs the image as a pod under restricted pod security and asks it to
       # serve. An approximation of OpenShift, not OpenShift (story P.2b).
       - name: Smoke test on a local cluster
-        run: make smoke IMAGE_DIR="$IMAGE_DIR"
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.image }}
+        run: make smoke IMAGE_DIR="$IMAGE_DIR" PREVIOUS="$PREVIOUS"
 
       - name: SBOMs and CVE gate
         run: make scan IMAGE_DIR="$IMAGE_DIR"
@@ -267,6 +294,30 @@ jobs:
             echo
             echo "Not certified by this step. Customer-facing manifests reference Red Hat's registry."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Story A.2: the GHCR release is complete (pushed, signed, attested), so
+      # hand "<name> <digest> <tag>" to publish.yaml's approve job, which opens
+      # the pull request that adds it to approved/images.yaml. An artifact, not
+      # an output: a matrix of calls keeps only one leg's outputs.
+      - name: Note the release for the approved list
+        id: published
+        if: ${{ steps.mode.outputs.stage == 'true' }}
+        env:
+          DIGEST: ${{ steps.stage.outputs.digest }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          name=$(basename "$IMAGE_DIR")
+          mkdir -p "$RUNNER_TEMP/published"
+          echo "$name $DIGEST $TAG" > "$RUNNER_TEMP/published/$name"
+          echo "name=published-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Keep it for the approve job
+        if: ${{ steps.mode.outputs.stage == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.published.outputs.name }}
+          path: ${{ runner.temp }}/published
+          retention-days: 7
 
       # ---------------------------------------------- stage 2: Red Hat
       # Outward-facing: submits for certification, and for a Red Hat-hosted

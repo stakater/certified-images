@@ -9,23 +9,30 @@
 #
 # Passes when the pod is Ready, which means Prometheus answers /-/ready, and
 # has not restarted.
+#
+# For the upgrade test (functional/upgrade.bats, T.2 step 2):
+# PROMETHEUS_SMOKE_NAME names the pod (default prometheus) and its claim
+# <name>-data, and PROMETHEUS_CONFIG, if set, names a ConfigMap mounted over
+# /etc/prometheus in place of the configuration file in the image.
 set -euo pipefail
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
+NAME=${PROMETHEUS_SMOKE_NAME:-prometheus}
+CONFIG=${PROMETHEUS_CONFIG:-}
 
 # The image starts only once the pod has no route to the internet
 # (scripts/smoke-test.sh hands over the init container that waits for that).
 init=${TEST_NO_INTERNET_INIT:-}
 # The data directory is a volume that outlives the pod, so the functional test
 # can stop Prometheus, start it again and ask for what it stored before.
-kubectl -n "$NS" apply -f - >/dev/null <<'YAML'
+kubectl -n "$NS" apply -f - >/dev/null <<YAML
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: prometheus-data
+  name: $NAME-data
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -33,9 +40,9 @@ spec:
       storage: 1Gi
 YAML
 
-jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
+jq -n --arg name "$NAME" --arg config "$CONFIG" --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
   apiVersion: "v1", kind: "Pod",
-  metadata: { name: "prometheus", labels: { "app.kubernetes.io/name": "prometheus", "stakater.com/no-internet": "true" } },
+  metadata: { name: $name, labels: { "app.kubernetes.io/name": "prometheus", "stakater.com/no-internet": "true" } },
   spec: {
     restartPolicy: "Never",
     automountServiceAccountToken: false,
@@ -47,9 +54,11 @@ jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$(if [ -n "$init" ];
       ports: [ { containerPort: 9090 } ],
       securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
       readinessProbe: { httpGet: { path: "/-/ready", port: 9090 }, periodSeconds: 3, failureThreshold: 60 },
-      volumeMounts: [ { name: "data", mountPath: "/prometheus" } ]
+      volumeMounts: ([ { name: "data", mountPath: "/prometheus" } ]
+        + (if $config == "" then [] else [ { name: "config", mountPath: "/etc/prometheus", readOnly: true } ] end))
     } ],
-    volumes: [ { name: "data", persistentVolumeClaim: { claimName: "prometheus-data" } } ]
+    volumes: ([ { name: "data", persistentVolumeClaim: { claimName: ($name + "-data") } } ]
+      + (if $config == "" then [] else [ { name: "config", configMap: { name: $config } } ] end))
   }
 }' | kubectl -n "$NS" apply -f - >/dev/null
 echo "ok   - pod admitted under restricted pod security"
@@ -57,8 +66,8 @@ echo "ok   - pod admitted under restricted pod security"
 # Poll, so a container that exits is reported at once and not after the timeout.
 deadline=$(($(date +%s) + TIMEOUT * 2))
 while :; do
-  ready=$(kubectl -n "$NS" get pod prometheus -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
-  phase=$(kubectl -n "$NS" get pod prometheus -o jsonpath='{.status.phase}' 2>/dev/null || true)
+  ready=$(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+  phase=$(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.phase}' 2>/dev/null || true)
   [ "$ready" = "True" ] && break
   case "$phase" in Failed | Succeeded)
     echo "deploy: Prometheus exited before becoming ready (phase $phase)" >&2
@@ -73,7 +82,7 @@ while :; do
 done
 echo "ok   - Prometheus answers /-/ready (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities)"
 
-restarts=$(kubectl -n "$NS" get pod prometheus -o jsonpath='{.status.containerStatuses[0].restartCount}')
+restarts=$(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.containerStatuses[0].restartCount}')
 [ "$restarts" = "0" ] || {
   echo "deploy: Prometheus restarted ($restarts)" >&2
   exit 1

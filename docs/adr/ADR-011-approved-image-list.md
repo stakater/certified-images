@@ -43,6 +43,7 @@ An entry means: this digest may be used by Stakater products. It does not mean "
 - OpenShift-only helpers have no place on the list: `oc` becomes one `kubectl` image with a shell (the jobs that used `oc` only `get` and `patch`), built by the factory because `hi/kubectl` has no shell and failed our gate on 2026-12-02; OpenShift's `oauth-proxy` becomes `oauth2-proxy` against an OpenID Connect provider.
 
 - Moving a product to a new image version means a PR here first, adding the digest to `dmap`. That is the point. Renovate or the publish workflow can open it for `factory` entries (follow-up).
+  - *Note, 2026-12-04 (story A.2; not a change of decision):* the publish workflow now opens that PR. Its `approve` job runs `scripts/approved-add.sh` for each image the run published, which adds the digest to the image's `factory` entry (or a new entry) and never touches `redhat` or `stakater` entries, and opens one PR on `auto/approved-<run id>`. A person still reviews and merges it (decision 7).
 - Images a product starts at runtime, rather than through a chart (PostgreSQL pods, etcd pods, sidecars), are not in a chart render. They still need entries, and only the admission layer (SA-9811) will catch a miss.
 - Crossplane packages are not in the first version. They follow in the same file, with `kind: xpkg`.
 - Stakater's private packages cannot be read without `read:packages`. Their entries are added once a digest can be read, and until then the report shows them as not pinned.
