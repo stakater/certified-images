@@ -1308,8 +1308,9 @@ expect_pass "changed-images: a change to the tests and the image lists the image
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
-# dependency); d's test uses tools.env's pin of our e, f names our e directly,
-# g names our ee (a longer name that must not match e).
+# dependency); d's test uses tools.env's pin of our e and f names our published
+# e: those run a pinned published build, so a change to e's source does not
+# change what they test, and they are not listed. g names our ee.
 PR="$TMP/pr-images"
 mkdir -p "$PR/scripts" "$PR/docs" "$PR/stacks/s"
 for i in a b c d e ee f g; do mkdir -p "$PR/images/$i/functional"; done
@@ -1351,8 +1352,8 @@ expect_pass "pr-images: one image changed lists it and the stacks that run it" \
   pr_images base b '{"dirs":["images/b"],"stacks":["stacks/s"]}'
 expect_pass "pr-images: an image's test changed also lists the images whose tests read its directory" \
   pr_images b a '{"dirs":["images/a","images/c"],"stacks":["stacks/s"]}'
-expect_pass "pr-images: an image changed also lists the images whose tests use our published build of it" \
-  pr_images a e '{"dirs":["images/d","images/e","images/f"],"stacks":[]}'
+expect_pass "pr-images: an image changed does not list the images that only use our published, pinned build of it" \
+  pr_images a e '{"dirs":["images/e"],"stacks":[]}'
 expect_pass "pr-images: a stack-only change lists the stack and its images" \
   pr_images e stack '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
 expect_pass "pr-images: a docs-only change lists nothing" \
