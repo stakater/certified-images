@@ -1,0 +1,5 @@
+# cert-manager: its controller, CA injector and webhook, built from one commit.
+# They only work together (issue #119).
+cert-manager-controller
+cert-manager-cainjector
+cert-manager-webhook
