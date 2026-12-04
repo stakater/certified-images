@@ -129,10 +129,10 @@ promoted to Red Hat.*
   runner (planning: [p2b-level2-openshift](planning/p2b-level2-openshift.md),
   ADR-007 rev 4). The runner exists and passed level 2 by hand on
   2026-12-04 in one namespace. 2026-12-04, owner: the cluster is dedicated to
-  the factory's tests, so each run gets a fresh project and the runner a
-  scoped ClusterRole (`deploy/openshift-runner/`, to be applied by the
-  cluster's owners); nothing may be left on the cluster; the daily re-test
-  also runs there. ✅ only after the first publishing run passes it.
+  the factory's tests, so each run gets a fresh project and the runner is
+  cluster-admin of that cluster while it stays dedicated (ADR-007 rev 5;
+  `deploy/openshift-runner/`, applied by the cluster's owners); nothing may
+  be left on the cluster; the daily re-test also runs there. ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.
@@ -156,7 +156,7 @@ OpenShift" is true for the version a customer actually runs.*
 - **Shape (to plan):** one dedicated cluster per supported version (likely
   three, e.g. the minimum, the current and the next), each with its own
   self-hosted runner labelled by version (`openshift-smoke-4.22`, ...), the same
-  scoped RBAC (`deploy/openshift-runner/`), the same leftover snapshot and
+  RBAC (`deploy/openshift-runner/`), the same leftover snapshot and
   janitor; level 2 and the daily re-test run as a matrix over the versions;
   promotion to Red Hat needs every supported version to pass; the test history
   and the site show the result per version; claims stay per version ("passed

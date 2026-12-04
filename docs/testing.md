@@ -113,8 +113,10 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   and daily on every published release, recorded next to the kind runs. We
   may say "passed on OpenShift <version> on <date>" exactly when the history
   holds that run (ADR-010 rev 4). ⚠️ Until the cluster's owners apply
-  `deploy/openshift-runner/`, only images whose tests stay in one namespace
-  can run there; and many images' tests do not yet pass restricted-v2 (a
+  `deploy/openshift-runner/` (cluster-admin of the dedicated cluster,
+  ADR-007 rev 5), images whose tests install ClusterRoles or webhooks
+  (Crossplane and its packages, kcp-operator, cloudnative-pg) cannot pass
+  there; and many images' tests do not yet pass restricted-v2 (a
   fixed `fsGroup: 0` or UID in their deploy scripts), see the planning doc.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.

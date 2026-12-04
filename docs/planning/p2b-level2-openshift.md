@@ -318,3 +318,35 @@ UID 1001 when the cluster assigns one.
 **Human steps.** The cluster's owners: set the runner's namespace in
 `deploy/openshift-runner/rbac.yaml`, apply it, and keep one runner. The owner:
 review ADR-007 rev 4 and ADR-010 rev 4.
+
+## 2026-12-04: the runner is cluster-admin of its cluster
+
+Owner's decision, the same day (ADR-007 rev 5); where it differs from the
+section above, this wins.
+
+- **Why.** About ten images (Crossplane and its seven xpkg packages,
+  kcp-operator, cloudnative-pg) install their own ClusterRoles and webhooks,
+  so their tests need `escalate`, `bind` and webhook create. On a cluster that
+  runs nothing else, that is cluster-admin in all but name; a long
+  hand-written role buys little.
+- **What.** `deploy/openshift-runner/rbac.yaml` is now the ServiceAccount
+  `certified-images-runner` and one ClusterRoleBinding of it to
+  `cluster-admin`. The scoped ClusterRole and the Role in `default` are gone.
+  `tests/run.sh` ("openshift-runner RBAC") now rejects a second binding to
+  cluster-admin, any binding to admin or edit, any binding of another subject,
+  and a binding without a comment above it. The rules on the workflows (no
+  pull-request trigger, the `if:` guard, no secrets, `contents: read`, the
+  concurrency group, which workflows may use the runner) are unchanged.
+- **What stays.** A fresh project per run, the before/after leftover check
+  (with cluster-admin, `kubectl auth can-i --list` answers `*.*`, so every
+  cluster-scoped kind is listed), the nightly janitor, one runner, periodic
+  cluster rebuilds. The RBAC cases in "Known not to pass level 2 yet" no
+  longer apply; the fixed-UID and `fsGroup: 0` cases still do.
+- **Condition.** If anything else ever runs on that cluster, go back to
+  scoped rights (the file as of ADR-007 rev 4) before it arrives.
+- **Human step.** The owner had already applied the scoped file from #186.
+  Confirm the runner's namespace (⚠️ still a guess in the file), re-apply
+  with `oc apply -f deploy/openshift-runner/rbac.yaml` (the new binding is
+  `certified-images-runner-cluster-admin`), and delete what `apply` leaves
+  behind: ClusterRole and ClusterRoleBinding `certified-images-runner`, and
+  Role and RoleBinding `certified-images-runner-api-endpoints` in `default`.

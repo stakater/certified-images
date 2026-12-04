@@ -1793,49 +1793,49 @@ expect_pass "bats: a passed case is ok, a failed one FAIL" tap_is 'ok 1 a # in 5
 expect_pass "bats: a skipped case is skip, with its reason, never ok" tap_is 'ok 3 c # skip not OpenShift\n' 'skip - c (not OpenShift)'
 
 # The OpenShift runner's RBAC (deploy/openshift-runner/rbac.yaml), applied by
-# the cluster's owners: least privilege, every rule explained.
+# the cluster's owners. ADR-007 rev 5: the runner's service account is
+# cluster-admin of its dedicated cluster through one explained binding; nothing
+# else may be bound, so no other identity gets rights from this file.
 runner_rbac() { # <file>
-  local f=$1 json bad=0
+  local f=$1 json bad=0 out
   json=$("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -o=json -I=0 '.' <"$f" | jq -s .) || {
     echo "$f: not YAML"
     return 1
   }
-  if jq -e '[.[] | select(.rules) | .rules[] | (.apiGroups + .resources + .verbs)[] | select(. == "*")] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: a wildcard"
+  # Every binding binds the runner's service account, and nothing else.
+  out=$(jq -r '([.[] | select(.kind == "ServiceAccount" and .metadata.name == "certified-images-runner")][0].metadata.namespace // "") as $ns
+    | .[] | select(.roleRef) | .metadata.name as $b | (.subjects // [])[]
+    | select(.kind != "ServiceAccount" or .name != "certified-images-runner" or .namespace != $ns)
+    | "binding \($b) binds \(.name) (\(.kind)), not the runner'"'"'s service account"' <<<"$json")
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out" | sed "s|^|$f: |"
     bad=1
   fi
-  if jq -e '[.[] | select(.rules) | .rules[] | .verbs[] | select(. == "escalate" or . == "bind" or . == "impersonate")] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: escalate, bind or impersonate"
+  out=$(jq -r '.[] | select(.roleRef.name == "admin" or .roleRef.name == "edit") | "binding \(.metadata.name) bound to \(.roleRef.name)"' <<<"$json")
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out" | sed "s|^|$f: |"
     bad=1
   fi
-  if jq -e '[.[] | select(.roleRef.name == "cluster-admin" or .roleRef.name == "admin" or .roleRef.name == "edit")] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: bound to a built-in all-powerful role"
+  if jq -e '[.[] | select(.roleRef.name == "cluster-admin")] | length > 1' <<<"$json" >/dev/null; then
+    echo "$f: more than one binding to cluster-admin"
     bad=1
   fi
-  if jq -e '[.[] | select(.rules) | .rules[] | select(.resources | index("secrets"))] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: a right over secrets"
-    bad=1
-  fi
-  if jq -e '[.[] | select(.kind == "ClusterRole") | .rules[] | select((.resources | any(test("^pods"))) and (.verbs - ["get", "list", "watch"] | length > 0))] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: more than reading pods across the cluster"
-    bad=1
-  fi
-  if jq -e '[.[] | select(.rules) | .rules[] | select(.resources | any(test("webhookconfigurations$"))) | select(.verbs != ["list"])] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: more than listing webhooks"
-    bad=1
-  fi
-  # Every rule says why: a comment line right above it.
-  if awk '/^  - apiGroups:/ && prev !~ /^  #/ { print FILENAME ":" FNR ": a rule without a comment above it"; bad = 1 } { prev = $0 } END { exit !bad }' "$f"; then
+  # Every binding says why: its YAML document starts with a comment.
+  if awk -v f="$f" 'function done() { if (kind ~ /Binding$/ && first !~ /^#/) { print f ": binding " name " without a comment above it"; bad = 1 } }
+    /^---/ { done(); first = ""; kind = ""; name = ""; next }
+    first == "" { first = $0 }
+    /^kind:/ { kind = $2 }
+    /^  name:/ && name == "" { name = $2 }
+    END { done(); exit !bad }' "$f"; then
     bad=1
   fi
   return $bad
 }
-expect_pass "openshift-runner RBAC: least privilege, every rule explained" runner_rbac deploy/openshift-runner/rbac.yaml
-expect_fail "openshift-runner RBAC: a wildcard is rejected" "a wildcard" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: escalate or bind is rejected" "escalate, bind" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: a binding to cluster-admin is rejected" "built-in all-powerful" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: a right over secrets is rejected" "secrets" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: a rule without a reason is rejected" "without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_pass "openshift-runner RBAC: one explained binding of the runner to cluster-admin" runner_rbac deploy/openshift-runner/rbac.yaml
+expect_fail "openshift-runner RBAC: a second binding to cluster-admin is rejected" "more than one binding to cluster-admin" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a binding of another subject is rejected" "binds someone-else" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a binding to admin or edit is rejected" "bound to admin" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a binding without a reason is rejected" "binding two without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.
