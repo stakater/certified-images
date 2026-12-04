@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796389516,
+  "image": "plugin-barman-cloud",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/plugin-barman-cloud@sha256:e43956d252fe8fbea0df6a72a421c211993a13a3aed1412c53d633ead47e3549",
+  "tag": "v0.16.0-1",
+  "commit": "932a43e63c75fc51ea8b1488ba839936f827e6fc",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47338284494"
+}

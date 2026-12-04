@@ -1,0 +1,22 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: this identity can create no cluster-scoped object (kubectl auth can-i), so this run cannot leave one behind"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: using namespace certified-images-smoke, emptied first (not created or deleted by this test)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: could not apply the extra manifests in /runner/_work/hardened-images/hardened-images/images/kube-state-metrics/smoke/ (in a fixed namespace they must be namespaced: no ClusterRole, ClusterRoleBinding or Namespace)"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: could not read the platform (the runner needs get on nodes and clusterversions.config.openshift.io, deploy/openshift-runner/)"
+  }
+]
