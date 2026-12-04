@@ -34,15 +34,18 @@ crane() {
 # pinned_kubectl <dir>: put kubectl from KUBECTL_IMAGE (tools.env) into <dir>,
 # for a machine that has none (the OpenShift runner) or whose own is not the
 # pinned one.
-pinned_kubectl() {
+pinned_kubectl() { pinned_binary "$KUBECTL_IMAGE" /bin/kubectl "$1"; }
+# pinned_helm <dir>: the same for helm, from HELM_IMAGE (tools.env).
+pinned_helm() { pinned_binary "$HELM_IMAGE" /usr/bin/helm "$1"; }
+pinned_binary() { # <image> <path in it> <dir>
   local cid
-  cid=$("$ENGINE" create "$KUBECTL_IMAGE") || return 1
-  "$ENGINE" cp "$cid:/bin/kubectl" "$1/kubectl" >/dev/null || {
+  cid=$("$ENGINE" create "$1") || return 1
+  "$ENGINE" cp "$cid:$2" "$3/$(basename "$2")" >/dev/null || {
     "$ENGINE" rm "$cid" >/dev/null 2>&1
     return 1
   }
   "$ENGINE" rm "$cid" >/dev/null 2>&1 || true
-  chmod +x "$1/kubectl"
+  chmod +x "$3/$(basename "$2")"
 }
 
 # cluster_listable_kinds: the cluster-scoped kinds (kubectl api-resources
@@ -59,6 +62,10 @@ cluster_listable_kinds() {
     # (may this user request a project?), which kubectl prints as
     # status/<unknown>, and the sweep then fails to delete it (2026-12-04).
     [ "$kind" != projectrequests.project.openshift.io ] || continue
+    # OpenShift's authorization.openshift.io kinds and its projects are the
+    # same objects as RBAC's and the namespaces, under another name: listed
+    # twice, and the sweep fails to delete the alias (2026-12-04).
+    case "$kind" in *.authorization.openshift.io | projects.project.openshift.io) continue ;; esac
     awk -v kind="$kind" '
       BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
       NR == 1 { next }
@@ -75,4 +82,24 @@ cluster_listable_kinds() {
       END { if (found) print kind }
     ' <<<"$rules"
   done
+}
+
+# runner_protected: the cluster-scoped objects that are the runner's own and
+# that no run may label, count as a leftover or sweep, as `kubectl get -o name`
+# prints them: every ClusterRoleBinding whose subjects include this identity
+# (kubectl auth whoami), and the ClusterRoles they reference. On 2026-12-04
+# the owner applied the runner's RBAC while a run was in progress; that run
+# labelled it as its own and the next run's sweep deleted the runner's
+# ClusterRole. Fails if it cannot tell who it is or read the bindings.
+# shortcut: RoleBindings are not read (the runner cannot list them across
+# namespaces); a ClusterRole only a RoleBinding gives it is not protected.
+runner_protected() {
+  local me crbs
+  me=$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null) && [ -n "$me" ] || return 1
+  crbs=$(kubectl get clusterrolebindings.rbac.authorization.k8s.io -o json 2>/dev/null) || return 1
+  jq -r --arg me "$me" '.items[]
+    | select(any(.subjects[]?; (.kind == "User" and .name == $me)
+        or (.kind == "ServiceAccount" and "system:serviceaccount:\(.namespace):\(.name)" == $me)))
+    | "clusterrolebinding.rbac.authorization.k8s.io/\(.metadata.name)",
+      (select(.roleRef.kind == "ClusterRole") | "clusterrole.rbac.authorization.k8s.io/\(.roleRef.name)")' <<<"$crbs"
 }
