@@ -189,6 +189,15 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** each rule is a check in `make verify` with a fixture that breaks it, so a later workflow cannot quietly drop below the bar.
 
+## 15. Testing only what a change can affect (added 2026-12-04, story DX.3)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Kubernetes Prow, presubmit `run_if_changed` ⚠️ (known, not re-read today: read `kubernetes-sigs/prow` docs on job triggering to verify) | A presubmit job runs only when a changed file matches its pattern | A pull request builds only the images whose files it changed |
+| Wolfi (`wolfi-dev/os`) pull request CI ⚠️ (known, not re-read today: read its build workflow to verify) | A pull request builds only the packages whose definitions it changed | The same, one image directory per package |
+
+**What we add:** any file the rule does not know tests everything, never nothing; and the images whose tests use a changed image are found from their own files, so the mapping cannot drift from the tests.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

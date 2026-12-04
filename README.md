@@ -34,7 +34,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
 
 ## Status
-**Pull requests build and check every image end to end. Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
+**Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
 
 | Stage | State |
 |---|---|
@@ -332,7 +332,7 @@ Makefile                        # make verify (checks on the repo), make image (
 tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)
-.github/workflows/images.yaml         # calls it for every image on pull requests (read-only)
+.github/workflows/images.yaml         # calls it on pull requests for the images the change can affect (pr-images.sh; read-only)
 .github/workflows/publish.yaml        # calls it with publish=true on merges to main: stage to GHCR, then Red Hat when ready
 .github/workflows/verify.yaml         # make verify on pull requests
 .github/workflows/rescan.yaml         # daily: scan published images, keep an issue per image, open a fix pull request
