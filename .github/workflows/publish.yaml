@@ -40,6 +40,9 @@ jobs:
     outputs:
       dirs: ${{ steps.list.outputs.dirs }}
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -76,11 +79,14 @@ jobs:
       packages: write # push to GHCR (staging)
       id-token: write # keyless signing and provenance
       attestations: write # build provenance
-    uses: ./.github/workflows/build-certify.yaml
+    uses: ./.github/workflows/build-certify.yaml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ syntax (rhysd/actionlint#711); switch when it parses it
     with:
       image-dir: ${{ matrix.dir }}
       publish: true
-    secrets: inherit
+    secrets:
+      RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
+      RH_REGISTRY_KEYS: ${{ secrets.RH_REGISTRY_KEYS }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   # Adds each published release's test record to the history branch
   # (T.2 step 6). The one job that may write: it runs no image and no test,
@@ -93,6 +99,9 @@ jobs:
     permissions:
       contents: write # push to the test-history branch
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false

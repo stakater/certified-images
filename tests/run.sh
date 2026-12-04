@@ -91,6 +91,11 @@ expect_fail "shellcheck rejects a bad script" "SC[0-9]+" \
   make -s lint-shell SHELL_SCRIPTS="$FIX/bad/bad.sh"
 expect_fail "actionlint rejects a bad workflow" "bad.yaml" \
   make -s lint-workflows WORKFLOWS="$FIX/bad/workflows/bad.yaml"
+# zizmor (Hardened Actions, SA-9820): the fixture checks out a pull request's
+# code under pull_request_target, puts its title into a script, and uses an
+# action by tag.
+expect_fail "zizmor rejects an insecure workflow" "dangerous-triggers|template-injection|unpinned-uses" \
+  make -s lint-workflows-security WORKFLOWS="$FIX/bad/workflows/insecure.yaml"
 expect_fail "renovate validator rejects a bad config" "" \
   make -s check-renovate RENOVATE_CONFIG="$FIX/bad/renovate.json"
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
@@ -937,6 +942,65 @@ every_workflow_job_uses_pipefail() {
   done
 }
 expect_pass "workflows: every workflow with run steps sets shell: bash (pipefail)" every_workflow_job_uses_pipefail
+
+# Hardened Actions (Jira SA-9816, docs/hardened-actions.md). Each rule runs on
+# the real workflows and on a broken one, so it is shown to fail. Arguments:
+# workflow files.
+WORKFLOW_FILES=(.github/workflows/*.yaml)
+# SA-9819: a read-only token unless a job asks for more. A reusable workflow
+# (only workflow_call) leaves it out: its caller's grant is the ceiling.
+workflows_declare_permissions() {
+  local f triggers bad=0
+  for f in "$@"; do
+    if grep -nE '^[[:space:]]*permissions:[[:space:]]*write-all' "$f"; then
+      echo "$f: write-all"
+      bad=1
+    fi
+    grep -qE '^permissions:' "$f" && continue
+    triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { sub(/:.*/, ""); sub(/^ +/, ""); print }' "$f")
+    [ "$triggers" = workflow_call ] && continue
+    echo "$f: no top-level permissions"
+    bad=1
+  done
+  return $bad
+}
+expect_pass "workflows: every workflow declares top-level permissions, none write-all" \
+  workflows_declare_permissions "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a workflow with write-all is rejected" "write-all" \
+  workflows_declare_permissions "$FIX/bad/workflows/insecure.yaml"
+sed '/^permissions:/d' "$FIX/bad/workflows/insecure.yaml" >"$TMP/no-permissions.yaml"
+expect_fail "workflows: a workflow without top-level permissions is rejected" "no top-level permissions" \
+  workflows_declare_permissions "$TMP/no-permissions.yaml"
+
+# SA-9821: harden-runner is the first step of every job, so it sees all egress.
+jobs_start_with_harden_runner() {
+  awk '
+    /^ +steps:$/ { want = 1; next }
+    want && /^ *(#.*)?$/ { next }
+    want {
+      if ($0 !~ /^ +- uses: step-security\/harden-runner@/) { print FILENAME ":" FNR ": first step is not harden-runner: " $0; bad = 1 }
+      want = 0
+    }
+    END { exit bad }
+  ' "$@"
+}
+expect_pass "workflows: every job's first step is harden-runner" \
+  jobs_start_with_harden_runner "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a job that does not start with harden-runner is rejected" "first step is not harden-runner" \
+  jobs_start_with_harden_runner "$FIX/bad/workflows/insecure.yaml"
+
+# SA-9818: every action by a full commit SHA, with the version in a comment,
+# which Renovate keeps current. This repository's own reusable workflows (./)
+# are this commit.
+actions_pinned_by_sha() {
+  ! grep -nE '^[[:space:]]*(- )?uses:' "$@" |
+    grep -vE 'uses: \./' |
+    grep -vE 'uses: [^ @]+@[0-9a-f]{40} # v[0-9][^ ]*( |$)'
+}
+expect_pass "workflows: every action is pinned by commit SHA with a version comment" \
+  actions_pinned_by_sha "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: an action used by tag is rejected" "actions/checkout@v6" \
+  actions_pinned_by_sha "$FIX/bad/workflows/insecure.yaml"
 expect_fail "list-tags: success with output that is not a list of tags is an error" "could not list tags" \
   list_tags 0 'Error: something went wrong'
 

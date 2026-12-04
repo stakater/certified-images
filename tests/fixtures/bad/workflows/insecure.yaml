@@ -1,0 +1,17 @@
+# Insecure on purpose (Hardened Actions, SA-9816): zizmor and the workflow
+# rules in tests/run.sh must reject it. Never copy from it.
+name: insecure
+
+on:
+  pull_request_target:
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: echo "${{ github.event.pull_request.title }}"

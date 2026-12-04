@@ -8,7 +8,7 @@ ENGINE ?= docker
 
 # Tool images are pinned in tools.env, the one place Renovate maintains.
 include tools.env
-export HADOLINT_IMAGE SHELLCHECK_IMAGE ACTIONLINT_IMAGE RENOVATE_IMAGE YQ_IMAGE \
+export HADOLINT_IMAGE SHELLCHECK_IMAGE ACTIONLINT_IMAGE ZIZMOR_IMAGE RENOVATE_IMAGE YQ_IMAGE \
 	HERMETO_IMAGE SYFT_IMAGE TRIVY_IMAGE PREFLIGHT_IMAGE REGISTRY_IMAGE CRANE_IMAGE KIND_NODE_IMAGE COSIGN_IMAGE GRYPE_IMAGE
 
 # What each target checks. Tests override these to point at broken fixtures.
@@ -20,14 +20,14 @@ IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-go check-renovate check-images check-approved e2e test \
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-approved e2e test \
         test-result \
 	build test-image scan preflight image test-hermetic publish-rehearsal smoke test-smoke stack site
 
 verify: lint check-renovate check-images check-approved test ## run every check
 	@echo "verify: all checks passed"
 
-lint: lint-containerfiles lint-shell lint-workflows lint-go
+lint: lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go
 
 lint-containerfiles: ## hadolint on every Containerfile
 	@test -n "$(CONTAINERFILES)" || { echo "lint-containerfiles: no Containerfiles found" >&2; exit 1; }
@@ -40,6 +40,12 @@ lint-shell: ## shellcheck on scripts and tests
 lint-workflows: ## actionlint on GitHub workflows
 	@test -n "$(WORKFLOWS)" || { echo "lint-workflows: no workflows found" >&2; exit 1; }
 	$(RUN) $(ACTIONLINT_IMAGE) $(WORKFLOWS)
+
+# Offline: no GitHub token, so the online audits (impostor commits, known
+# vulnerable actions) are not run here. Hardened Actions, SA-9820.
+lint-workflows-security: ## zizmor security audit of GitHub workflows
+	@test -n "$(WORKFLOWS)" || { echo "lint-workflows-security: no workflows found" >&2; exit 1; }
+	$(RUN) $(ZIZMOR_IMAGE) --offline --no-progress --color never $(WORKFLOWS)
 
 check-renovate: ## renovate-config-validator, strict (fails on config that needs migrating)
 	$(RUN) --entrypoint renovate-config-validator $(RENOVATE_IMAGE) --strict $(RENOVATE_CONFIG)
