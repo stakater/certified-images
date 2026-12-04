@@ -82,16 +82,26 @@ setup() {
 }
 
 # deploy <image> <seconds>: Dex as the smoke test runs it (restricted pod
-# security, no route to the internet), on the etcd storage.
+# security, no route to the internet), on the etcd storage. Dex gives etcd 5s
+# at start, then exits for good (restartPolicy Never). So an init container in
+# Dex's own pod, under the same network policy, first waits until etcd answers
+# through its Service. A check from another pod is not enough: the client pod
+# reached etcd, and Dex, started seconds later in a pod under the no-internet
+# policy, still could not connect (#171; PRs #220 and #240, 2026-12-04).
 deploy() {
   local init=${TEST_NO_INTERNET_INIT:-}
   jq -n --arg name "$NAME" --arg image "$1" --argjson pod "$POD_SECURITY" --argjson sc "$CONTAINER_SECURITY" \
+    --arg ubi "${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}" \
     --argjson init "$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)" '{
     apiVersion: "v1", kind: "Pod",
     metadata: { name: $name, labels: { "app.kubernetes.io/name": $name, "stakater.com/no-internet": "true" } },
     spec: {
       restartPolicy: "Never", automountServiceAccountToken: false, securityContext: $pod,
-      initContainers: $init,
+      initContainers: ($init + [ {
+        name: "wait-for-etcd", image: $ubi, securityContext: $sc,
+        command: [ "sh", "-c", ("i=0; until curl -sf -m 3 -o /dev/null http://" + $name + "-etcd:2379/health"
+          + "; do i=$((i+1)); if [ $i -ge 20 ]; then echo \"etcd does not answer through its Service\"; exit 1; fi; sleep 2; done") ]
+      } ]),
       containers: [ {
         name: "app", image: $image, args: [ "dex", "serve", "/etc/dex/config.yaml" ],
         env: [ { name: "DEX_EXPAND_ENV", value: "false" } ],
@@ -104,20 +114,9 @@ deploy() {
   if ! kubectl -n "$NS" wait --for=condition=Ready "pod/$NAME" --timeout="$2s" >/dev/null; then
     # Why it is not Ready, so a failure explains itself (#171).
     echo "# pod: $(kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.status.phase} {.status.containerStatuses[0].state}' 2>&1)"
-    kubectl -n "$NS" logs "$NAME" -c app --tail=20 2>&1 | sed 's/^/# /'
+    kubectl -n "$NS" logs "$NAME" --all-containers --prefix --tail=20 2>&1 | sed 's/^/# /'
     return 1
   fi
-}
-# etcd_reachable: etcd answers through its Service, the way Dex reaches it.
-# A Ready etcd pod is not enough: the Service can route to it a moment later,
-# and Dex, started in that moment, exits and (restartPolicy Never) stays down
-# (#171).
-etcd_reachable() {
-  local deadline=$(($(date +%s) + 120))
-  until kubectl -n "$NS" exec "$CLIENT" -- curl -s -m 3 "http://$NAME-etcd:2379/health" 2>/dev/null | grep -q '"health":"true"'; do
-    [ "$(date +%s)" -lt "$deadline" ] || return 1
-    sleep 2
-  done
 }
 image() { kubectl -n "$NS" get pod "$NAME" -o jsonpath='{.spec.containers[0].image}'; }
 token() { # <form fields...>: the token endpoint's answer, asked from the client pod
@@ -140,7 +139,6 @@ kids() { kubectl get --raw "/api/v1/namespaces/$NS/pods/$NAME:5556/proxy/dex/key
     fail "the etcd fixture did not become ready"
   client_pod "$NS" "$CLIENT" "${TEST_RUN_AS_USER:-}" ||
     fail "could not start the client pod the requests are made from"
-  etcd_reachable || fail "the etcd fixture does not answer through its Service"
   # The release that is already published gets longer to start than the build
   # under test: when the build is the stand-in, it must be the build that fails.
   run deploy "$PREVIOUS" "$((TIMEOUT > 120 ? TIMEOUT : 120))"
