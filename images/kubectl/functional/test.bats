@@ -14,6 +14,12 @@
 # Controls: a ConfigMap without the label is left alone; and the same Job run
 # as a service account with no permissions fails with Forbidden and changes
 # nothing.
+# Then what SCO's charts run ose-cli for (owner, 2026-12-04: kubectl is to
+# replace ose-cli), each proven by its effect: the install-plan approver's get,
+# merge patch and wait; rollout restart and rollout status of a Deployment;
+# exec into a pod. On OpenShift only (else a printed skip, never a pass): the
+# job lists OLM's InstallPlans and ClusterServiceVersions, and reads the
+# ClusterVersion where its service account may.
 # Every object it makes carries a suffix unique to this run, so it can run
 # again in the same namespace (scripts/smoke-test.sh does, T.2, SA-9845) and
 # each control checks this run's objects, not the last run's.
@@ -28,18 +34,36 @@ setup_file() {
   export LABEL=approver-$RUN
   kubectl -n "$NS" create serviceaccount "nobody-$RUN" >/dev/null
   local cm name rest label value
-  for cm in pending:approver:false done:approver:true unlabelled::false; do
+  for cm in pending:approver:false done:approver:true unlabelled::false plan::false; do
     name=${cm%%:*}-$RUN rest=${cm#*:} label=${rest%%:*} value=${rest#*:}
     kubectl -n "$NS" create configmap "$name" --from-literal=approved="$value" >/dev/null
     [ -z "$label" ] || kubectl -n "$NS" label configmap "$name" stakater.com/functional="$LABEL" >/dev/null
   done
+  # The Deployment the job restarts and execs into: the image under test,
+  # waiting, with a token only exec can read back.
+  jq -n --arg name "target-$RUN" --arg image "$IMAGE" --arg token "token-$RUN" --arg uid "${TEST_RUN_AS_USER:-}" '{
+    apiVersion: "apps/v1", kind: "Deployment", metadata: { name: $name },
+    spec: { replicas: 1, selector: { matchLabels: { app: $name } },
+      template: { metadata: { labels: { app: $name } }, spec: {
+        terminationGracePeriodSeconds: 2, automountServiceAccountToken: false,
+        securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
+          + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)),
+        containers: [ { name: "target", image: $image, imagePullPolicy: "IfNotPresent",
+          command: [ "/bin/bash", "-c", "trap \"exit 0\" TERM; while :; do sleep 1; done" ],
+          env: [ { name: "TOKEN", value: $token } ],
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ]
+      } } } }' | kubectl -n "$NS" apply -f - >/dev/null
+  kubectl -n "$NS" rollout status "deployment/target-$RUN" --timeout="${TIMEOUT}s" >/dev/null 2>&1 || true
 }
 
 teardown_file() {
-  kubectl -n "$NS" delete job "no-permission-$RUN" "approver-$RUN" --ignore-not-found >/dev/null 2>&1 || true
-  kubectl -n "$NS" delete configmap "pending-$RUN" "done-$RUN" "unlabelled-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete job "no-permission-$RUN" "approver-$RUN" "ops-$RUN" "olm-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete configmap "pending-$RUN" "done-$RUN" "unlabelled-$RUN" "plan-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete deployment "target-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete serviceaccount "nobody-$RUN" --ignore-not-found >/dev/null 2>&1 || true
 }
+
+on_openshift() { kubectl api-versions 2>/dev/null | grep -q '^config\.openshift\.io/'; }
 
 setup() {
   bats_load_library bats-support
@@ -59,14 +83,40 @@ done'
 
 approved() { kubectl -n "$NS" get configmap "$1" -o jsonpath='{.data.approved}'; }
 
-run_job() { # <name> <service account>: run the script; print "succeeded" or "failed"
-  jq -n --arg name "$1" --arg sa "$2" --arg image "$IMAGE" --arg script "$SCRIPT" --arg label "$LABEL" '{
+# What SCO's ose-cli jobs do, in one job: the install-plan approver's get,
+# merge patch and wait; a rollout restart and its status; exec into a pod.
+# shellcheck disable=SC2016 # expanded inside the job, not here
+OPS='set -euo pipefail
+kubectl get configmap "plan-$RUN" -o jsonpath="{.data.approved}" | grep -qx false
+kubectl patch configmap "plan-$RUN" --type merge -p "{\"data\":{\"approved\":\"true\"}}" >/dev/null
+kubectl wait --for=jsonpath="{.data.approved}"=true "configmap/plan-$RUN" --timeout=30s >/dev/null
+echo "approved plan-$RUN"
+kubectl rollout restart "deployment/target-$RUN" >/dev/null
+kubectl rollout status "deployment/target-$RUN" --timeout=90s >/dev/null
+echo "restarted target-$RUN"
+pod=$(kubectl get pods -l "app=target-$RUN" -o go-template="{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{\"\n\"}}{{end}}{{end}}" | head -n 1)
+kubectl exec "$pod" -- printenv TOKEN'
+
+# On OpenShift: OLM's types through API discovery, and the ClusterVersion
+# where the service account may read it.
+# shellcheck disable=SC2016 # expanded inside the job, not here
+OLM='set -euo pipefail
+kubectl get installplans.operators.coreos.com,clusterserviceversions.operators.coreos.com >/dev/null
+echo "listed OLM types"
+if [ "$(kubectl auth can-i get clusterversions.config.openshift.io)" = yes ]; then
+  kubectl get clusterversion version -o name
+else
+  echo "may not read the ClusterVersion"
+fi'
+
+run_job() { # <name> <service account> [script]: run it; print "succeeded" or "failed"
+  jq -n --arg name "$1" --arg sa "$2" --arg image "$IMAGE" --arg script "${3:-$SCRIPT}" --arg label "$LABEL" --arg run "$RUN" '{
     apiVersion: "batch/v1", kind: "Job", metadata: { name: $name },
     spec: { backoffLimit: 0, template: { spec: {
       restartPolicy: "Never", serviceAccountName: $sa,
       securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
       containers: [ { name: "job", image: $image, imagePullPolicy: "IfNotPresent",
-        command: [ "/bin/bash", "-c", $script ], env: [ { name: "LABEL", value: $label } ],
+        command: [ "/bin/bash", "-c", $script ], env: [ { name: "LABEL", value: $label }, { name: "RUN", value: $run } ],
         securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ]
     } } } }' | kubectl -n "$NS" apply -f - >/dev/null
   local deadline=$(($(date +%s) + TIMEOUT)) s f
@@ -103,4 +153,29 @@ run_job() { # <name> <service account>: run the script; print "succeeded" or "fa
 @test "control: the ConfigMap without the label is left alone" {
   run approved "unlabelled-$RUN"
   assert_output false
+}
+
+@test "as SCO's jobs use ose-cli: get, merge patch and wait; rollout restart and status; exec into a pod" {
+  before=$(kubectl -n "$NS" get deployment "target-$RUN" -o jsonpath='{.spec.template.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}')
+  run run_job "ops-$RUN" kubectl "$OPS"
+  assert_output succeeded
+  run kubectl -n "$NS" logs "job/ops-$RUN"
+  assert_line "approved plan-$RUN"
+  assert_line "restarted target-$RUN"
+  # exec read the token from inside the pod
+  assert_line "token-$RUN"
+  run approved "plan-$RUN"
+  assert_output true
+  run kubectl -n "$NS" get deployment "target-$RUN" -o jsonpath='{.spec.template.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}'
+  refute_output ""
+  refute_output "$before"
+}
+
+@test "on OpenShift: lists OLM's InstallPlans and ClusterServiceVersions, and the ClusterVersion where it may" {
+  on_openshift || skip "not OpenShift: OLM's types and the ClusterVersion are not served here"
+  run run_job "olm-$RUN" kubectl "$OLM"
+  assert_output succeeded
+  run kubectl -n "$NS" logs "job/olm-$RUN"
+  assert_line "listed OLM types"
+  assert_output --regexp 'clusterversion\.config\.openshift\.io/version|may not read the ClusterVersion'
 }

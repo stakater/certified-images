@@ -25,11 +25,22 @@ for tool in kubectl jq; do
   }
 done
 
-# The service account the functional test's jobs use too.
+# The service account the functional test's jobs use too: what SCO's jobs do
+# with ose-cli today, in their own namespace (get, patch, wait, rollout, exec),
+# and reading OLM's types as the install-plan approver does. On OpenShift the
+# runner is admin of the namespace, and RBAC lets it grant only what admin
+# holds: OLM's types are read-only to admin, so read-only here.
 jq -n --arg ns "$NS" '{ apiVersion: "v1", kind: "List", items: [
   { apiVersion: "v1", kind: "ServiceAccount", metadata: { name: "kubectl", namespace: $ns } },
   { apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: { name: "kubectl", namespace: $ns },
-    rules: [ { apiGroups: [""], resources: ["configmaps"], verbs: ["get", "list", "patch"] } ] },
+    rules: [
+      { apiGroups: [""], resources: ["configmaps"], verbs: ["get", "list", "watch", "patch"] },
+      { apiGroups: [""], resources: ["pods"], verbs: ["get", "list", "watch"] },
+      { apiGroups: [""], resources: ["pods/exec"], verbs: ["create", "get"] },
+      { apiGroups: ["apps"], resources: ["deployments"], verbs: ["get", "list", "watch", "patch"] },
+      { apiGroups: ["apps"], resources: ["replicasets"], verbs: ["get", "list", "watch"] },
+      { apiGroups: ["operators.coreos.com"], resources: ["installplans", "clusterserviceversions"], verbs: ["get", "list", "watch"] }
+    ] },
   { apiVersion: "rbac.authorization.k8s.io/v1", kind: "RoleBinding", metadata: { name: "kubectl", namespace: $ns },
     roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "Role", name: "kubectl" },
     subjects: [ { kind: "ServiceAccount", name: "kubectl", namespace: $ns } ] }
