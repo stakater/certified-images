@@ -345,7 +345,10 @@ section above, this wins.
 - **Condition.** If anything else ever runs on that cluster, go back to
   scoped rights (the file as of ADR-007 rev 4) before it arrives.
 - **Human step.** The owner had already applied the scoped file from #186.
-  Confirm the runner's namespace (⚠️ still a guess in the file), re-apply
+  Confirm the runner's ServiceAccount name and namespace (⚠️ both unconfirmed:
+  a ClusterRole `hardened-images-runner`, not from this repository, appeared
+  on the cluster on 2026-12-04, so the runner may run under another name),
+  correct the file if they differ, re-apply
   with `oc apply -f deploy/openshift-runner/rbac.yaml` (the new binding is
   `certified-images-runner-cluster-admin`), and delete what `apply` leaves
   behind: ClusterRole and ClusterRoleBinding `certified-images-runner`, and
