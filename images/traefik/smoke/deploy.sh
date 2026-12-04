@@ -2,9 +2,13 @@
 # Deploy Traefik for the smoke test (scripts/smoke-test.sh), as the Kubernetes
 # Gateway API controller of the test namespace (Jira SA-9901).
 #
-#   1. The Gateway API standard CRDs, v1.7.0 (the version Traefik v3.8 supports),
-#      from the release, checked against a pinned sha256. Left installed
-#      afterwards, like every CRD a smoke test installs (smoke/cleanup.sh).
+#   1. The Gateway API standard CRDs, v1.7.0 (the version Traefik v3.8
+#      requires), from the release, checked against a pinned sha256: only for
+#      what the cluster does not serve yet; a served one is never changed. On
+#      OpenShift the Ingress Operator owns them and refuses any change, and
+#      4.21 serves v1.2.1, without several Traefik needs: there the test stops
+#      here and names them. Left installed afterwards, like every CRD a smoke
+#      test installs (smoke/cleanup.sh).
 #   2. A test CA and two certificates, made here with openssl: *.example.test
 #      for the Gateway's HTTPS listener (Secret gateway-tls), and
 #      backend.example.test for the TLS backend (Secret backend-tls). The CA is
@@ -37,6 +41,9 @@ init=${TEST_NO_INTERNET_INIT:-}
 GATEWAY_API_URL=https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 GATEWAY_API_SHA256=4e2602c4cbe1afbc394d86f4ac6522e1a5263b01133bba1e40a6d1a549e753a1
 
+# shellcheck source=scripts/functional-lib.sh
+. "$(dirname "$0")/../../../scripts/functional-lib.sh"
+
 for tool in openssl curl jq kubectl; do
   command -v "$tool" >/dev/null || {
     echo "deploy: $tool is required" >&2
@@ -46,22 +53,48 @@ done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-curl -fsSL -o "$work/gateway-api.yaml" "$GATEWAY_API_URL" || {
-  echo "deploy: could not download $GATEWAY_API_URL" >&2
+# Traefik v3.8's Gateway provider watches every one of these at
+# gateway.networking.k8s.io/v1 and loads no configuration at all until each is
+# served (pkg/provider/kubernetes/gateway/client.go; it requires the v1.7.0
+# CRDs, docs/content/migrate/v3.md). None of them is optional.
+needed=(gatewayclasses gateways httproutes grpcroutes referencegrants backendtlspolicies tlsroutes tcproutes listenersets)
+missing=$(unserved gateway.networking.k8s.io/v1 "${needed[@]}") || {
+  echo "deploy: could not read which Gateway API resources the cluster serves" >&2
   exit 1
 }
-got=$(sha256 "$work/gateway-api.yaml")
-[ "$got" = "$GATEWAY_API_SHA256" ] || {
-  echo "deploy: $GATEWAY_API_URL has sha256 $got, not the pinned $GATEWAY_API_SHA256" >&2
-  exit 1
-}
-# Server-side: the CRDs are too large for the last-applied annotation.
-kubectl apply --server-side --force-conflicts -f "$work/gateway-api.yaml" >/dev/null
-kubectl wait --for=condition=Established --timeout=60s \
-  crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io \
-  crd/grpcroutes.gateway.networking.k8s.io crd/backendtlspolicies.gateway.networking.k8s.io >/dev/null
-echo "ok   - Gateway API v1.7.0 standard CRDs installed (sha256 checked)"
+missing_list=$(printf '%s' "$missing" | paste -sd' ' -)
+if [ -z "$missing" ]; then
+  echo "ok   - the cluster already serves every Gateway API resource Traefik needs at v1; no CRD installed or changed"
+else
+  sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+  curl -fsSL -o "$work/gateway-api.yaml" "$GATEWAY_API_URL" || {
+    echo "deploy: could not download $GATEWAY_API_URL" >&2
+    exit 1
+  }
+  got=$(sha256 "$work/gateway-api.yaml")
+  [ "$got" = "$GATEWAY_API_SHA256" ] || {
+    echo "deploy: $GATEWAY_API_URL has sha256 $got, not the pinned $GATEWAY_API_SHA256" >&2
+    exit 1
+  }
+  # Only the CRDs of the missing resources: a served one is never touched.
+  # Server-side, as the CRDs are too large for the last-applied annotation;
+  # without --force-conflicts, so a CRD someone else manages is not taken over.
+  awk -v want=" $missing_list " '
+    function flush() { if (crd && index(want, " " name " ")) printf "---\n%s", doc; doc = ""; crd = 0; name = "" }
+    /^---/ { flush(); next }
+    { doc = doc $0 "\n" }
+    /^kind: CustomResourceDefinition$/ { crd = 1 }
+    /^  name: [a-z]+\.gateway\.networking\.k8s\.io$/ && name == "" { name = $2; sub(/\..*/, "", name) }
+    END { flush() }' "$work/gateway-api.yaml" >"$work/crds.yaml"
+  kubectl apply --server-side -f "$work/crds.yaml" >"$work/apply.log" 2>&1 || {
+    echo "deploy: the cluster does not serve gateway.networking.k8s.io/v1 $missing_list, which Traefik v3.8's Gateway provider needs before it loads any configuration (Gateway API v1.7.0), and refused to install them. On OpenShift the Ingress Operator owns the Gateway API CRDs (4.21 serves v1.2.1): Traefik's Gateway API mode cannot run there until OpenShift serves v1.7.0." >&2
+    cat "$work/apply.log" >&2
+    exit 1
+  }
+  # shellcheck disable=SC2046,SC2086 # resource names: split on purpose, no spaces or globs
+  kubectl wait --for=condition=Established --timeout=60s $(printf 'crd/%s.gateway.networking.k8s.io\n' $missing_list) >/dev/null
+  echo "ok   - Gateway API v1.7.0 CRDs installed where the cluster served none (sha256 checked): $missing_list"
+fi
 
 # A test CA, and the two certificates it signs.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=traefik smoke test CA" \
@@ -84,7 +117,7 @@ echo "ok   - test CA, listener certificate (*.example.test) and backend certific
 
 # Restricted pod security for every pod here.
 pod_sc=$(jq -cn --arg uid "$uid" '{ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-  + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)')
+  + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)')
 ctr_sc='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}'
 
 jq -n --arg ns "$NS" --arg whoami "$WHOAMI" --arg ubi "$UBI" --argjson psc "$pod_sc" --argjson csc "$ctr_sc" '
@@ -184,4 +217,4 @@ image=$(kubectl -n "$NS" get deployment traefik -o jsonpath='{.spec.template.spe
   echo "deploy: Traefik runs $image, not the image under test ($IMAGE)" >&2
   exit 1
 }
-echo "ok   - Traefik answers /ping (UID ${uid:-1001}, read-only root filesystem, no capabilities, no route to the internet); backends and client ready"
+echo "ok   - Traefik answers /ping (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities, no route to the internet); backends and client ready"

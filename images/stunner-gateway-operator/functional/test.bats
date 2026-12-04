@@ -54,10 +54,11 @@ setup() {
 }
 
 # The fixtures' images (mediactl, upstream's stunnerd) are FROM scratch with
-# no user, so they always get one.
+# no user, so they need one: ours, or, where the cluster assigns UIDs, the
+# namespace's (OpenShift's restricted-v2 refuses any other).
 pod_security() {
   jq -cn --arg uid "$UID_" '{ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-    + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)'
+    + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)'
 }
 container_security='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}'
 

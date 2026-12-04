@@ -2839,6 +2839,32 @@ client_waits_for_old() {
 }
 expect_pass "functional-lib: client_pod waits until an earlier client of the same name is gone, then makes its own" client_waits_for_old
 
+# unserved decides which CRDs a smoke deploy may install: only what the API
+# server does not serve yet (OpenShift owns its Gateway API CRDs and refuses
+# changes, run 47387933236). FL_DISCOVERY is what "kubectl get --raw" answers.
+cat >"$FL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$FL_DISCOVERY" in
+  notfound) echo "Error from server (NotFound): the server could not find the requested resource" >&2; exit 1 ;;
+  down) echo "The connection to the server was refused" >&2; exit 1 ;;
+  *) printf '{"resources":[{"name":"gateways"},{"name":"gateways/status"},{"name":"httproutes"}]}\n' ;;
+esac
+STUB
+unserved_is() { # <discovery> <expected, space-separated> <resource...>
+  local d=$1 want=$2 got
+  shift 2
+  got=$(PATH="$FL/bin:$PATH" FL_DISCOVERY=$d bash -c '. scripts/functional-lib.sh && unserved gateway.networking.k8s.io/v1 "$@"' _ "$@") || return 1
+  got=${got//$'\n'/ }
+  [ "$got" = "$want" ] || { echo "got '$got', want '$want'"; return 1; }
+}
+expect_pass "functional-lib: unserved names only the resources the group/version does not serve" \
+  unserved_is ok "backendtlspolicies grpcroutes" gateways backendtlspolicies httproutes grpcroutes
+expect_pass "functional-lib: unserved names nothing when every resource is served" unserved_is ok "" gateways httproutes
+expect_pass "functional-lib: unserved names every resource when the group/version is not served at all" \
+  unserved_is notfound "gateways httproutes" gateways httproutes
+expect_fail "functional-lib: unserved fails when discovery cannot be read, rather than calling everything unserved" "" \
+  unserved_is down "" gateways
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into
