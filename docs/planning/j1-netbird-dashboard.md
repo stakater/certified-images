@@ -93,8 +93,11 @@ factory cannot build nginx (C) and the image needs a web server.
   command, not the entrypoint, because the image's start test must exit 0 with
   no configuration (rule 11). A deployment that sets `args` replaces it; set
   only `env`. `/tmp` must be writable (an `emptyDir`).
-- `renovate.json`: `ubi9/nginx-126` digest refreshes are automerged like
-  `ubi-minimal`'s (they are its only route for OS fixes, ADR-003 §5).
+- `renovate.json`: not changed here. `ubi9/nginx-126` digest refreshes should
+  be automerged like `ubi-minimal`'s (its only route for OS fixes, ADR-003
+  §5), but a change to `renovate.json` rebuilds every image on its pull
+  request (DX.3), so it is a follow-up pull request; until then a person
+  merges them.
 
 Not changing: any script or workflow, ADR-003, the Go template.
 
