@@ -67,12 +67,11 @@ jobs:
       id-token: write # keyless signing
     env:
       REPO: ghcr.io/stakater/tools/hermeto
-      # The package's declared visibility: private until the owner decides
-      # otherwise (docs/setup.md). Pull-request builds and a local
-      # `make image` pull tools without a login, so tools.env can point at
-      # this package only once it is public. Change this line together with
-      # the package setting.
-      VISIBILITY: private
+      # The package's declared visibility. Public, the owner's decision of
+      # 2026-12-04 (docs/setup.md §1b): pull-request builds and a local
+      # `make image` pull tools without a login. Hermeto is GPL-3.0; its
+      # source is upstream's, and our patches are in tools/hermeto/patches/.
+      VISIBILITY: public
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
