@@ -138,6 +138,7 @@ Not found at any vendor: running upstream's full end-to-end suite against each r
 - **Kubernetes image promoter** (`kubernetes/k8s.io`, source read ✅ 2026-12-02). What may be served from `registry.k8s.io` is a YAML file per project, `registry.k8s.io/images/<project>/images.yaml`: one entry per image `name`, with a `dmap` from digest to the tags it carries. An `OWNERS` file beside it names who may approve a change. The promoter copies only what the file lists. **Copied:** the file per entry with a digest map, digests as the thing approved, changes by reviewed PR.
 - **Iron Bank** (§1): images are allowed on Platform One only once they are in its registry, after review. **Copied:** one place that is the answer to "is this allowed", which every consumer reads.
 - **Not copied:** the promoter's copying of images. Our list approves addresses that already exist (Red Hat's, the factory's, Stakater's own); mirroring is SA-9626.
+- **`kpromo pr`** (the promoter's tools, `kubernetes-sigs/promo-tools`; ⚠️ known, not re-read on 2026-12-04: read `cmd/kpromo/cmd/pr` to verify): opens the pull request that adds a new image digest to a project's `images.yaml`, which `OWNERS` then approve. **Copied (story A.2):** a tool writes the new digest into the list and a reviewed pull request approves it; ours is `scripts/approved-add.sh`, run by the publish workflow.
 
 ## 12. Test harnesses, compared (added 2026-12-03, story T.2)
 Read on 2026-12-03 (GitHub API: licence, stars, last push and release; source or docs read where marked ✅).
