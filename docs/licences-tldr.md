@@ -55,4 +55,5 @@ Not legal advice. When in doubt, ask before you build.
 | PostgreSQL (from Red Hat) | PostgreSQL | ✅ Used from Red Hat |
 | OpenBao | MPL-2.0 | ⚠️ Approved by the owner, 2026-11-28 |
 | NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
+| NetBird dashboard | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-04 |
 | NetBird client | BSD-3-Clause | ✅ Fine |
