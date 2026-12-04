@@ -34,7 +34,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
 
 ## Status
-**Pull requests build and check every image end to end. Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
+**Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
 
 | Stage | State |
 |---|---|
@@ -54,7 +54,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 28 of 30 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 29 of 31 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
@@ -89,6 +89,7 @@ Images:
 | `kube-rbac-proxy` | kube-rbac-proxy/kube-rbac-proxy: the RBAC-checking HTTPS proxy SCO runs as the metrics sidecar of group-sync-operator (in place of Red Hat's, which needs a login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kube-rbac-proxy`, public by declaration; nothing published yet | No component yet |
 | `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
 | `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
+| `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
@@ -334,7 +335,7 @@ Makefile                        # make verify (checks on the repo), make image (
 tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)
-.github/workflows/images.yaml         # calls it for every image on pull requests (read-only)
+.github/workflows/images.yaml         # calls it on pull requests for the images the change can affect (pr-images.sh; read-only)
 .github/workflows/publish.yaml        # calls it with publish=true on merges to main: stage to GHCR, then Red Hat when ready
 .github/workflows/verify.yaml         # make verify on pull requests
 .github/workflows/rescan.yaml         # daily: scan published images, keep an issue per image, open a fix pull request

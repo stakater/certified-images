@@ -317,5 +317,33 @@ if printf '%s' "$JSON" | jq -e '.test.badConfig != null' >/dev/null; then
     err 23 "test.badConfig.message must be set: what the image must say (an extended regular expression) when it refuses that configuration"
 fi
 
+# rule 24: a build tool from a lockfile of our own (ADR-003 decision 11). A
+# lockfile deviation may name the tool it brings (tool: <npm package>@<exact
+# version>). It must then say where upstream pins that tool's checksum
+# (checksum), and the Containerfile must run sha512sum on the installed
+# package, so the tool that runs is the one upstream chose, byte for byte.
+while IFS= read -r dev; do
+  [ -n "$dev" ] || continue
+  d() { printf '%s' "$dev" | jq -r "$1 // \"\""; }
+  tool=$(d .tool)
+  [ -n "$tool" ] || continue
+  if [ "$(d .kind)" != lockfile ]; then
+    err 24 "deviation $(d .patch) names a tool, but only a kind: lockfile deviation may (ADR-003 decision 11)"
+    continue
+  fi
+  pkg=${tool%@*}
+  ver=${tool##*@}
+  if [ -z "$pkg" ] || [ "$pkg" = "$tool" ] || ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    err 24 "tool '$tool' must be <npm package>@<exact version>, as upstream names it"
+    continue
+  fi
+  [ -n "$(d .checksum)" ] ||
+    err 24 "tool $tool: set checksum to where upstream pins the tool's checksum (for example webui/package.json packageManager)"
+  grep -v '^[[:space:]]*#' "$CF" | grep -F "node_modules/$pkg/" | grep -qF sha512sum ||
+    err 24 "tool $tool: the Containerfile must check it with sha512sum against upstream's checksum (a line with sha512sum and node_modules/$pkg/)"
+done <<EOF2
+$(printf '%s' "$JSON" | jq -c '(.deviations // [])[]')
+EOF2
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

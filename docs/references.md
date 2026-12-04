@@ -47,6 +47,7 @@ Docs: https://konflux-ci.dev · https://github.com/konflux-ci
 | Distributed as container `ghcr.io/hermetoproject/hermeto` (not on PyPI) | same ✅ (checked: no PyPI package) | workflow |
 | Prefetch also emits an SBOM of dependencies | Konflux docs ✅ | ADR-008 |
 | Prefer typed fetchers (gomod, pip, npm, rpm) over `generic` URL downloads | Red Hat Developer, hermetic notebook images ✅ | ADR-003 |
+| Yarn (v3, v4) projects build offline only if the Yarn program is in the repository (`yarnPath`, `.yarn/releases/yarn-<version>.cjs`); the `yarn` fetcher does not fetch Yarn itself. We supply the equivalent as an npm package, from a lockfile of our own, checked against upstream's `packageManager` checksum | Hermeto's Yarn documentation and design notes ⚠️ (read 2026-12-04, not re-verified against Hermeto 0.64.0's source) | ADR-003 decision 11, `images/traefik` |
 
 Using Hermeto now, in GitHub Actions, means the Konflux migration (ADR-007) does not change how dependencies are fetched.
 
@@ -189,10 +190,20 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** each rule is a check in `make verify` with a fixture that breaks it, so a later workflow cannot quietly drop below the bar.
 
+## 15. Testing only what a change can affect (added 2026-12-04, story DX.3)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Kubernetes Prow, presubmit `run_if_changed` ⚠️ (known, not re-read today: read `kubernetes-sigs/prow` docs on job triggering to verify) | A presubmit job runs only when a changed file matches its pattern | A pull request builds only the images whose files it changed |
+| Wolfi (`wolfi-dev/os`) pull request CI ⚠️ (known, not re-read today: read its build workflow to verify) | A pull request builds only the packages whose definitions it changed | The same, one image directory per package |
+
+**What we add:** any file the rule does not know tests everything, never nothing; and the images whose tests use a changed image are found from their own files, so the mapping cannot drift from the tests.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
+- A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.

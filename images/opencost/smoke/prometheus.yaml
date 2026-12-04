@@ -33,7 +33,9 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65534
+        # The image's user is a name (nobody), which runAsNonRoot cannot check,
+        # so a UID is given; on OpenShift the cluster assigns it (smoke-test.sh).
+        runAsUser: __RUN_AS_USER__
         runAsGroup: 0
         seccompProfile: { type: RuntimeDefault }
       containers:
