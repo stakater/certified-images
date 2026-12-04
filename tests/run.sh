@@ -490,6 +490,43 @@ d=$(fs_image exists v1.0.0 "$SHA1")
 mkdir -p "$TMP/fs/exists/src" && touch "$TMP/fs/exists/src/x"
 expect_fail "fetch-source: refuses a non-empty output directory" "not empty" scripts/fetch-source.sh "$d" "$TMP/fs/exists/src"
 
+# ------------------------------------------------ prefetch.sh: cargo workspaces
+# Hermeto 0.64.0 fails on `version.workspace = true` (story L.1). prefetch.sh
+# shows Hermeto the version from [workspace.package] instead, and puts
+# upstream's Cargo.toml back unchanged. A stub engine plays yq and Hermeto and
+# keeps the Cargo.toml Hermeto was given.
+PF="$TMP/pf" && mkdir -p "$PF/bin" "$PF/img"
+cat >"$PF/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+# yq: print the prefetch JSON. Hermeto fetch-deps: keep the manifest it sees.
+case " $* " in
+  *" .build.prefetch "*) printf '%s\n' "$STUB_PREFETCH" ;;
+  *" fetch-deps "*)
+    w=""; prev=""; for a in "$@"; do [ "$prev" = "-w" ] && w=$a; prev=$a; done
+    cp "$w/src/Cargo.toml" "$STUB_SEEN"
+    mkdir -p "$w/hermeto-output" && echo '{}' >"$w/hermeto-output/bom.json"
+    [ -z "${STUB_FAIL:-}" ] || exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$PF/bin/docker"
+printf 'build:\n  prefetch: x\n' >"$PF/img/image.yaml"
+pf_ctx() { # <case>: a context whose src/Cargo.toml inherits its version
+  local c="$PF/$1"
+  mkdir -p "$c/src/.git"
+  printf '[package]\nname = "app"\nversion.workspace = true\n\n[workspace.package]\nversion = "1.2.3"\n' >"$c/src/Cargo.toml"
+  cp "$c/src/Cargo.toml" "$c/upstream.toml"
+  echo "$c"
+}
+pf_run() { STUB_PREFETCH='{"type": "cargo", "path": "."}' ENGINE="$PF/bin/docker" STUB_SEEN="$1/seen.toml" scripts/prefetch.sh "$PF/img" "$1"; }
+c=$(pf_ctx ok)
+expect_pass "prefetch: Hermeto is given the workspace version for version.workspace = true" pf_run "$c"
+expect_pass "prefetch: ... which is the version in [workspace.package]" grep -qx 'version = "1.2.3"' "$c/seen.toml"
+expect_pass "prefetch: upstream's Cargo.toml is put back byte for byte" cmp -s "$c/upstream.toml" "$c/src/Cargo.toml"
+c=$(pf_ctx failed)
+expect_fail "prefetch: a failed Hermeto run still fails" "" env STUB_FAIL=1 bash -c "$(declare -f pf_run); PF='$PF' pf_run '$c'"
+expect_pass "prefetch: ... and upstream's Cargo.toml is put back all the same" cmp -s "$c/upstream.toml" "$c/src/Cargo.toml"
+
 # make_patch <file> <line to append>: a patch against the v1.0.0 tree
 make_patch() {
   local w="$TMP/fs/patchwork"
