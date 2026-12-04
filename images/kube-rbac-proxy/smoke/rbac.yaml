@@ -1,0 +1,58 @@
+# Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+#
+# kube-rbac-proxy: the service account the proxy runs as, allowed to create
+# TokenReviews and SubjectAccessReviews (the built-in system:auth-delegator
+# role, as upstream's examples use).
+# metrics-reader: a client RBAC allows to GET /metrics, and nothing else.
+# no-access: a client with a valid token and no permission at all.
+# The functional test asks for fresh tokens for the two clients on every run.
+# __NAMESPACE__ is replaced with the throwaway test namespace; the
+# cluster-scoped objects are deleted after the test.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-rbac-proxy
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: metrics-reader
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: no-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: smoke-kube-rbac-proxy-auth-__NAMESPACE__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: kube-rbac-proxy
+    namespace: __NAMESPACE__
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: smoke-kube-rbac-proxy-metrics-__NAMESPACE__
+rules:
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: smoke-kube-rbac-proxy-metrics-__NAMESPACE__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: smoke-kube-rbac-proxy-metrics-__NAMESPACE__
+subjects:
+  - kind: ServiceAccount
+    name: metrics-reader
+    namespace: __NAMESPACE__

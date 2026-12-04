@@ -145,6 +145,25 @@ promoted to Red Hat.*
   engine, and that it passes Red Hat's static checks. Neither proves it serves
   requests, runs with a read-only root filesystem, or works under an SCC.
 
+**Story P.2e — tested on several OpenShift versions at once** 📝 *(raised by the owner 2026-12-04: "we need to support testing and validation on multiple and different OpenShift cluster versions; maybe 3 versions at the same time")*
+*As anyone shipping a factory image to OpenShift customers, I want every image
+proven on each OpenShift version we support, not one, so that "passed on
+OpenShift" is true for the version a customer actually runs.*
+- **Why:** P.2b level 2 tests on one dedicated cluster, so it proves one
+  version. Customers run several; OpenShift also changes what is available by
+  version (Gateway API resources: BackendTLSPolicy from 4.22, TLSRoute later;
+  SCO requires 4.22+, epic SA-9862).
+- **Shape (to plan):** one dedicated cluster per supported version (likely
+  three, e.g. the minimum, the current and the next), each with its own
+  self-hosted runner labelled by version (`openshift-smoke-4.22`, ...), the same
+  scoped RBAC (`deploy/openshift-runner/`), the same leftover snapshot and
+  janitor; level 2 and the daily re-test run as a matrix over the versions;
+  promotion to Red Hat needs every supported version to pass; the test history
+  and the site show the result per version; claims stay per version ("passed
+  on OpenShift 4.22 and 4.23 on <date>"). Decide which versions, how they are
+  upgraded and retired, and the cost.
+- **Depends on:** P.2b level 2 (#186) working on one cluster first.
+
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
 who built it, from which commit, on what base and when, so that I am not told

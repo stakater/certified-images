@@ -1,0 +1,75 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04 (issue #134):
+#   (a) Red Hat's openshift4/ose-kube-rbac-proxy-rhel9 needs a Red Hat login
+#       (checked 2026-12-02), and SCO also runs on vanilla Kubernetes, where
+#       every image must pull without one (ADR-011). Red Hat's hardened images
+#       (hi/) have no kube-rbac-proxy.
+#   (b) Apache-2.0: LICENSE at the tag; the whole repository is one module.
+#   (c) v0.23.1 released 2026-10-25.
+#   (d) SCO runs it as the metrics sidecar of group-sync-operator (#121). The
+#       two other operators that used it (cert-utils, volume-expander) fail
+#       admission (#126, #127).
+kind: container
+name: kube-rbac-proxy
+displayName: Stakater build of kube-rbac-proxy
+summary: "kube-rbac-proxy rebuilt from source on Red Hat UBI"
+description: >-
+  kube-rbac-proxy is an HTTPS proxy that sits in front of a single upstream, such as a metrics endpoint, and lets a request through only if Kubernetes authenticates its token and RBAC authorizes it, through a TokenReview and a SubjectAccessReview. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kube-rbac-proxy, rbac, proxy, authorization, metrics, kubernetes]
+upstream:
+  repo: https://github.com/kube-rbac-proxy/kube-rbac-proxy
+  # renovate: datasource=github-tags depName=kube-rbac-proxy/kube-rbac-proxy
+  version: v0.23.1
+  commit: 0766d1dbaf0c2c777887b4ccc3ecaef06e8938b3 # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. The Go module is
+  # still called github.com/brancz/kube-rbac-proxy, its old home.
+  prefetch: '{"type": "gomod", "path": "."}'
+# Differences from upstream's image, on purpose:
+#   - UBI minimal instead of distroless static; user 1001 instead of 65532.
+#   - Same binary path (/usr/local/bin/kube-rbac-proxy) and entrypoint, and the
+#     same version, commit and program name compiled in as upstream's Makefile.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net v0.61.0, found by the
+      CVE gate on this image's first build (2026-12-04). A dependency-only
+      patch raises it to v0.62.0. Drop it when an upstream release carries
+      x/net >= v0.62.0.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.61.0 -> v0.62.0
+    upstreamPR: none yet (upstream master is still on v0.61.0, checked 2026-12-04; opening one is a human step)
+
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # "kube-rbac-proxy v0.23.1" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23).
+  badConfig:
+    command: ["--config-file=/no/such/config.yaml", "--upstream=http://127.0.0.1:8081/"]
+    message: "failed to read the config file"
+# Smoke test: kube-rbac-proxy serves HTTPS only, in front of an upstream, so
+# smoke/deploy.sh runs it the way SCO's operators do: a sidecar in the same pod
+# as the upstream (our pushgateway, PUSHGATEWAY_IMAGE in tools.env, listening
+# on 127.0.0.1 only), with a service account allowed to create TokenReviews and
+# SubjectAccessReviews (smoke/rbac.yaml). functional/test.sh then sends
+# requests with an authorized token, an unauthorized one and none.
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of Apache-2.0 software on UBI, which SCO on vanilla
+# Kubernetes must be able to pull without credentials.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator # group-sync-operator's metrics sidecar (issue #134, #121)

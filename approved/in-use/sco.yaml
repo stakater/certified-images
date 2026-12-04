@@ -147,8 +147,9 @@ images:
     tracking: "hardened-images#117, SA-9827"
   - reference: ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.15.1
     usedBy: cloudnative-postgres-operator chart (PostgreSQL backup and restore)
-    group: rebuild
-    decision: rebuild in the factory. The plugin (Go, v0.16.0) is images/plugin-barman-cloud; its sidecar (upstream's plugin-barman-cloud-sidecar, injected into every PostgreSQL pod) is Python with native packages and is story Y.1 (Draft)
+    group: factory
+    target: plugin-barman-cloud
+    decision: the factory's build (v0.16.0-1, published 2026-12-04). Its sidecar (upstream's plugin-barman-cloud-sidecar, injected into every PostgreSQL pod) is Python with native packages and stays upstream's until story Y.1 (Draft)
     tracking: "hardened-images#118, SA-9827"
   - reference: quay.io/openbao/openbao:2.7.2
     usedBy: openbao chart
@@ -243,8 +244,9 @@ images:
     tracking: "hardened-images#126, SA-9835"
   - reference: quay.io/redhat-cop/group-sync-operator:v0.0.31
     usedBy: rh-group-sync-operator chart
-    group: rebuild
-    decision: rebuild in the factory
+    group: factory
+    target: group-sync-operator
+    decision: the factory's build (v0.1.3-1, published 2026-12-04); SCO moves from v0.0.31
     tracking: "hardened-images#121, SA-9827"
   - reference: quay.io/redhat-cop/volume-expander-operator:v0.3.6
     usedBy: rh-volume-expander-operator chart
@@ -281,8 +283,9 @@ images:
   # ---------------------------------- helpers: sidecars, init, jobs (9)
   - reference: quay.io/redhat-cop/kube-rbac-proxy:v0.11.0
     usedBy: cert-utils, group-sync and volume-expander charts (sidecar for metrics)
-    group: rebuild
-    decision: rebuild upstream's kube-rbac-proxy in the factory; Red Hat's needs a login and hi/ has none. Or drop the sidecar if nothing scrapes those metrics
+    group: factory
+    target: kube-rbac-proxy
+    decision: the factory's build (v0.23.1-1, published 2026-12-04) of upstream's kube-rbac-proxy; Red Hat's needs a login and hi/ has none. Needed for group-sync-operator only; cert-utils-operator is being removed (SA-9862) and volume-expander fails admission (#127)
     tracking: "hardened-images#134, SA-9835"
   - reference: quay.io/openshift/origin-oauth-proxy
     usedBy: rh-openshift-alertmanager chart (untagged)
