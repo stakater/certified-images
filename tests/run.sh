@@ -1572,8 +1572,16 @@ case "$*" in
     exit
     ;;
   'auth can-i --list'*) printf '%b\n' "${STUB_CANLIST:-Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]}" ;;
+  # Who the runner is, and the RBAC that binds it (its own, never a leftover).
+  'auth whoami'*)
+    [ -z "${STUB_WHOAMI_FAIL:-}" ] || exit 1
+    printf '%s' "${STUB_WHOAMI:-system:serviceaccount:runners:runner}"
+    ;;
+  'get clusterrolebindings.rbac.authorization.k8s.io -o json'*) if [ -n "${STUB_CRBS:-}" ]; then printf '%s' "$STUB_CRBS"; else echo '{"items":[]}'; fi ;;
   # OpenShift's projectrequests says it may be listed; the answer is a Status.
-  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\n' ;;
+  # Its authorization.openshift.io kinds and its projects only mirror RBAC and
+  # namespaces.
+  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\nclusterroles.authorization.openshift.io\nclusterrolebindings.authorization.openshift.io\nprojects.project.openshift.io\n' ;;
   'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
   *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
@@ -1720,7 +1728,7 @@ cani_is() { # <rules> <expected kinds>: the kinds a rule list lets this identity
     return 1
   }
 }
-expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status, not objects)" \
+expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status), nor the kinds that only mirror others (authorization.openshift.io, projects)" \
   cani_is 'R N RN V\n*.*   []   []   [*]' 'namespaces clusterroles.rbac.authorization.k8s.io nodes'
 expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
   cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
@@ -1734,6 +1742,43 @@ labels_new_objects() {
     ! grep -q '^label clusterrole.rbac.authorization.k8s.io/old' "$FN/mark.log"
 }
 expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label; older ones do not" labels_new_objects
+# The runner's own RBAC is never the run's (2026-12-04: the owner applied it
+# while a run was in progress, that run labelled it, and the next run's sweep
+# deleted the runner's ClusterRole). Found from who the runner is: the
+# ClusterRoleBindings whose subjects include it, and the ClusterRoles they
+# reference.
+RUNNER_SA=system:serviceaccount:stakater-actions-runner-controller:hardened-images-runner
+RUNNER_CRBS='{"items":[{"metadata":{"name":"hardened-images-runner"},"roleRef":{"kind":"ClusterRole","name":"hardened-images-runner"},"subjects":[{"kind":"ServiceAccount","name":"hardened-images-runner","namespace":"stakater-actions-runner-controller"}]},{"metadata":{"name":"someone-else"},"roleRef":{"kind":"ClusterRole","name":"smoke-x"},"subjects":[{"kind":"ServiceAccount","name":"x","namespace":"smoke-1"}]}]}'
+RUNNER_OBJS="$(printf 'clusterrole.rbac.authorization.k8s.io/hardened-images-runner\nclusterrolebinding.rbac.authorization.k8s.io/hardened-images-runner')"
+runner_rbac_mid_run() {
+  local out
+  out=$(fixed_smoke "$FN/runner-mid.log" STUB_CANI=yes STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+    STUB_AFTER="$RUNNER_OBJS" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  ! grep -q '^label .*hardened-images-runner' "$FN/runner-mid.log"
+}
+expect_pass "smoke-test: the runner's ClusterRole and binding appearing mid-run are neither labelled nor a leftover" runner_rbac_mid_run
+expect_fail "smoke-test: next to the runner's own RBAC, a real leftover ClusterRole still fails the run, by name" \
+  "still there after its cleanup: clusterrole.rbac.authorization.k8s.io/smoke-x\. " \
+  fixed_smoke "$FN/runner-left.log" STUB_CANI=yes STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+  STUB_AFTER="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-x' "$RUNNER_OBJS")"
+expect_fail "smoke-test: if it cannot tell who the runner is, the run fails (it could not protect the runner's RBAC)" "who this identity is" \
+  fixed_smoke "$FN/runner-who.log" STUB_CANI=yes STUB_WHOAMI_FAIL=1
+sweep_spares_runner() {
+  : >"$FN/sweep-r.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-r.log" STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+    STUB_SWEEP="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-old' "$RUNNER_OBJS")" \
+    scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -q '^delete clusterrole.rbac.authorization.k8s.io/smoke-old' "$FN/sweep-r.log" &&
+    ! grep -q '^delete .*hardened-images-runner' "$FN/sweep-r.log"
+}
+expect_pass "smoke-sweep: the runner's own ClusterRole and binding are kept, even with a run label; a leftover is swept" sweep_spares_runner
+expect_fail "smoke-sweep: if it cannot tell who the runner is, it fails" "who this identity is" \
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-w.log" STUB_WHOAMI_FAIL=1 STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' scripts/smoke-sweep.sh
+sweep_w_deleted_nothing() { ! grep -q '^delete ' "$FN/sweep-w.log"; }
+expect_pass "smoke-sweep: ... and deletes nothing" sweep_w_deleted_nothing
 
 # ------------------------------------------------------ smoke-openshift.sh
 # Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a

@@ -272,6 +272,14 @@ Reloader in the fixed namespace under restricted-v2. The owner then decided:
     under test made, not only what carries the label;
   - an identity that can create no cluster-scoped object (the fixed-namespace
     mode with namespace-only rights) cannot leave one, and says so;
+  - the runner's own RBAC is never labelled, counted or swept: every
+    ClusterRoleBinding whose subjects include the runner (`kubectl auth
+    whoami`) and the ClusterRoles they reference (`runner_protected`,
+    `scripts/lib.sh`), read again at each listing. On 2026-12-04 the owner
+    applied the runner's RBAC during a run; that run labelled it and the next
+    run's sweep deleted the runner's ClusterRole. A run or sweep that cannot
+    tell who it is fails. OpenShift's mirror kinds (`*.authorization.openshift.io`,
+    `projects`) are not listed;
   - on kind (`smoke-kind.sh`) the same listing runs with `SMOKE_LEFTOVERS=report`:
     the cluster is deleted next, so a leftover is a `note -` line that shows
     what would fail on OpenShift.
