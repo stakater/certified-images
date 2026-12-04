@@ -65,8 +65,14 @@ get() { # get <pod> <path>
 page_scripts() { # page_scripts <pod>
   local page src
   page=$(get "$1" /) || return 1
-  for src in $(grep -oE 'src="/[^"]+\.js"' <<<"$page" | sed -E 's/^src="//; s/"$//' | sort -u); do
-    get "$1" "$src" || return 1
+  # Each path segment percent-encoded: Next.js' chunk names may hold
+  # characters ("[", "]") the API server's proxy refuses as they are.
+  for src in $(grep -oE 'src="/[^"]+\.js"' <<<"$page" | sed -E 's/^src="//; s/"$//' | sort -u |
+    jq -Rr 'split("/") | map(@uri) | join("/")'); do
+    get "$1" "$src" || {
+      echo "could not get $src" >&2
+      return 1
+    }
   done
 }
 
