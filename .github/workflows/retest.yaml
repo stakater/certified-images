@@ -151,7 +151,7 @@ jobs:
           exit 1
 
   # Level 2, daily: the newest published release of every image, on the
-  # OpenShift cluster dedicated to the factory's tests, one image after
+  # shared OpenShift cluster (ADR-007 rev 5), one image after
   # another (story P.2b). Records with trigger retest go into the test history
   # next to the kind runs. The job holds no write token: the report-openshift
   # job below keeps the issues.

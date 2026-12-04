@@ -318,3 +318,48 @@ UID 1001 when the cluster assigns one.
 **Human steps.** The cluster's owners: set the runner's namespace in
 `deploy/openshift-runner/rbac.yaml`, apply it, and keep one runner. The owner:
 review ADR-007 rev 4 and ADR-010 rev 4.
+
+## 2026-12-04, later: the cluster is shared, not dedicated
+
+Added after the cluster's operator corrected the premise of the section
+above. Where it differs from above, this wins. Decision: ADR-007 rev 5.
+
+**Facts.** The runner is ServiceAccount `hardened-images-runner` in
+`stakater-actions-runner-controller` (label `openshift-smoke`; names fixed in
+`rbac.yaml` by #226). The cluster also runs other workloads and holds their
+secrets (a GitOps key, registry and GitHub tokens). The runner's rights are
+`deploy/openshift-runner/rbac.yaml`, a RoleBinding in `default`
+(EndpointSlices), and `system:openshift:scc:privileged` in its own namespace
+for the runner pod's Docker sidecar. Cluster-admin (#223) was closed: its
+premise was false. "Owner's decision 1" above ("dedicated to the factory's
+tests") is withdrawn.
+
+**Incident.** The leftover check labelled the runner's own ClusterRole,
+applied by hand during a run, as that run's leftover, and the next run's
+sweep deleted it (retest runs 47351821504, 47354065756, 47358722721). The
+fix to the check is on `fix/openshift-sweep-protects-runner`; rev 5's RBAC
+also makes it impossible: the runner may change or delete only four
+ClusterRoles and bindings, by name.
+
+**What changed in `rbac.yaml`.** No write on CRDs (read only). ClusterRoles
+and bindings: create and read any, update/patch/delete only
+`smoke-kube-state-metrics`, `smoke-opencost`, `smoke-kube-rbac-proxy-auth`,
+`smoke-kube-rbac-proxy-metrics`, which those three images' `smoke/rbac.yaml`
+now use as fixed names. `tests/run.sh` rejects the removed rights. Kept, with
+the residual risk named in ADR-007 rev 5: patch on every namespace, reads of
+pods and ConfigMaps cluster-wide, and the privileged SCC (every job uses
+Docker only to fetch kubectl, yq, bats and a digest; removing Docker is a
+story to write).
+
+**Images that cannot pass level 2 on this cluster** (escalate/bind, webhooks
+or CRDs): crossplane, function-auto-ready, function-environment-configs,
+function-kcl, provider-helm, provider-keycloak, provider-kubernetes,
+provider-vault, kcp-operator, cloudnative-pg, plugin-barman-cloud,
+etcd-druid, group-sync-operator, stunner-gateway-operator, traefik. ⚠️ From
+reading their tests, not from runs. Recommended to the owner: kind only, and
+no OpenShift claim (ADR-010 rev 4), until a dedicated cluster exists (P.2e).
+
+**Human steps.** The cluster's owners: re-apply `rbac.yaml` after this
+merges, while the runner is idle (an object that appears during a run is
+treated as the run's leftover); pin the runner pod to a node no other
+workload uses. The owner: decide on rev 5 and the fifteen images.
