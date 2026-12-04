@@ -1465,6 +1465,7 @@ case "$*" in
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
   *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
+  *' apply -f /'*) cat "${@: -1}"* >>"$KLOG" ;; # the extra manifests, a directory
 esac
 exit 0
 STUB
@@ -1494,6 +1495,30 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# An extra manifest (a stub dependency) runs as the test's UID, never a fixed
+# one: OpenShift's restricted-v2 rejects a UID outside the namespace's range,
+# so there the line is dropped and the cluster assigns it.
+mkdir -p "$FN/image-extras/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-extras/"
+printf 'kind: ConfigMap\nmetadata:\n  namespace: __NAMESPACE__\nrunAsUser: __RUN_AS_USER__\nrunAsGroup: 0\n' >"$FN/image-extras/smoke/stub.yaml"
+extras_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 SMOKE_NAMESPACE=fixed "$@" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras" >/dev/null 2>&1
+}
+extras_uid() {
+  extras_smoke "$FN/extras-uid.log" SMOKE_RUN_AS_USER=1000680000 || return 1
+  grep -qx 'runAsUser: 1000680000' "$FN/extras-uid.log" && grep -qx '  namespace: fixed' "$FN/extras-uid.log"
+}
+expect_pass "smoke-test: __RUN_AS_USER__ in an extra manifest is the test's UID" extras_uid
+extras_no_uid() {
+  extras_smoke "$FN/extras-nouid.log" SMOKE_RUN_AS_USER= || return 1
+  grep -qx 'runAsGroup: 0' "$FN/extras-nouid.log" && ! grep -q 'runAsUser' "$FN/extras-nouid.log"
+}
+expect_pass "smoke-test: where the cluster assigns the UID, the extra manifest's runAsUser line is dropped" extras_no_uid
 # Fresh namespace, the default: made, labelled with the run and for
 # restricted pod security, and deleted. On OpenShift (SMOKE_PROJECT_REQUEST=1)
 # through the project API, so the runner needs no right over other namespaces.

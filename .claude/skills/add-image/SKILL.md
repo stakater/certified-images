@@ -61,7 +61,8 @@ In `image.yaml`:
   `smoke.env` and `smoke.args` set what it needs to start.
 - If it cannot start alone (it needs API access or a dependency), add fixtures
   in `images/<name>/smoke/*.yaml`. `__NAMESPACE__` is replaced with the test
-  namespace. See `images/opencost/smoke/` for RBAC and a stub Prometheus.
+  namespace, and `__RUN_AS_USER__` with the test's UID (the line is dropped on
+  OpenShift, which assigns it): never write a fixed UID. See `images/opencost/smoke/` for RBAC and a stub Prometheus.
   Keep fixtures minimal: the test shows the image runs and serves, not that it
   does its job.
 - If it cannot be tested as one bare pod at all (it needs an init step, or
