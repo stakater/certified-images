@@ -3,7 +3,8 @@
 # One entry per job. What is approved is a digest; the tags beside it are
 # labels for people. Every layer that asks "may this image be used?" reads this
 # file through scripts/approved.sh, and none keeps its own copy. Changing it is
-# a pull request here.
+# a pull request here. After a publish, the publish workflow opens that pull
+# request for the new factory digests (scripts/approved-add.sh, story A.2).
 #
 # Sources:
 #   redhat    Red Hat ships it, and it pulls without a login: registry.access.redhat.com
