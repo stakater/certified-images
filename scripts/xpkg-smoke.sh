@@ -59,15 +59,20 @@ chart=${tag%%-*}
 chart=${chart#v}
 
 # Restricted pod security, and with a UID given, that arbitrary UID in group 0.
+# Without one (on OpenShift, which assigns it), null removes the chart's fixed
+# UID and GID 65532: restricted-v2 admits only a UID in the project's range.
 security=$(jq -cn --arg uid "$uid" '
   { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
     capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } }
-  + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)')
+  + (if $uid == "" then { runAsUser: null, runAsGroup: null } else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)')
 pod_security=$(jq -cn --arg uid "$uid" '
   { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
   + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0, fsGroup: 0 } end)')
 
-# 1. Crossplane.
+# 1. Crossplane. It owns Crossplane's cluster-scoped objects, and
+# scripts/xpkg-smoke-cleanup.sh removes them: the OpenShift cluster outlives
+# the test.
+crossplane_claim "$NS" || exit 1
 helm upgrade --install xpkg-smoke-crossplane crossplane \
   --repo https://charts.crossplane.io/stable --version "$chart" --namespace "$NS" \
   --set "image.repository=$repository" --set "image.tag=$tag" --set image.pullPolicy=IfNotPresent \
