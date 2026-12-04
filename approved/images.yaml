@@ -169,6 +169,24 @@ images:
     repository: ghcr.io/stakater/ubi/prometheus-config-reloader
     dmap:
       "sha256:81d6165f3645559260a6bc76695c2d227270c339353537459ff9ef53150fab61": ["v0.95.2-1"]
+  - name: group-sync-operator
+    purpose: "group-sync-operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/group-sync-operator
+    dmap:
+      "sha256:f6801ea5bb4be9d4b116969f569801d691a19a6b40e65d83e233c048444400b5": ["v0.1.3-1"]
+  - name: plugin-barman-cloud
+    purpose: "CloudNativePG Barman Cloud plugin rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/plugin-barman-cloud
+    dmap:
+      "sha256:e43956d252fe8fbea0df6a72a421c211993a13a3aed1412c53d633ead47e3549": ["v0.16.0-1"]
+  - name: kube-rbac-proxy
+    purpose: "kube-rbac-proxy rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kube-rbac-proxy
+    dmap:
+      "sha256:6926a92bc8ef8a52482177d9c30945261b7c8c13a483541b64f4380dd8219738": ["v0.23.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
