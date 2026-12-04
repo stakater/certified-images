@@ -26,8 +26,10 @@ jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$init_list" '{
   spec: {
     restartPolicy: "Never",
     automountServiceAccountToken: false,
-    securityContext: ({ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-      + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+    # No UID given (OpenShift): the cluster assigns UID and fsGroup; the
+    # restricted-v2 SCC refuses an fsGroup outside the project range, 0 too.
+    securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+      + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), fsGroup: 0 } end)),
     initContainers: $init,
     containers: [ {
       name: "kcp", image: $image, imagePullPolicy: "IfNotPresent",
