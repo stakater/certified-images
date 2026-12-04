@@ -12,13 +12,13 @@
 # makes the runner admin of that project and of nothing else. tests/run.sh
 # ("openshift-runner RBAC") rejects a file that breaks any of this.
 #
-# ⚠️ The runner's namespace below is a guess: set it to the namespace the
-# runner pods (and the service account named in the runner scale set) run in.
+# The runner pods run as this service account in this namespace: the API
+# server named it in the forbidden errors of run 47338284494 (2026-12-04).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: certified-images-runner
-  namespace: certified-images-runner
+  namespace: stakater-actions-runner-controller
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -165,7 +165,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: certified-images-runner
-    namespace: certified-images-runner
+    namespace: stakater-actions-runner-controller
 ---
 # Every image's test: the no-internet network policy allows the Kubernetes
 # API server, whose addresses are the EndpointSlices of default/kubernetes.
@@ -193,4 +193,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: certified-images-runner
-    namespace: certified-images-runner
+    namespace: stakater-actions-runner-controller
