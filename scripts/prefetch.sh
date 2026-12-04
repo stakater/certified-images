@@ -30,42 +30,8 @@ PREFETCH=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.build.prefetch // ""' <"$DIR/imag
 
 hermeto() { "$ENGINE" run --rm -v "$CTX:$CTX" -w "$CTX" "$HERMETO_IMAGE" "$@"; }
 
-# Hermeto 0.64.0's cargo fetcher (and its main branch, read 2026-12-04) fails
-# on a package whose version is inherited from its workspace
-# (`version.workspace = true` under [package], as Vector's root Cargo.toml
-# has): it puts the table {workspace = true} into the SBOM's purl and stops
-# with "Invalid purl" (seen in CI, 2026-12-04, story L.1). Cargo reads that
-# line as the version under [workspace.package] in the same file. So, for the
-# prefetch only, that line is written out as that version, and the file is put
-# back byte for byte before anything is built: the build compiles upstream's
-# file, and the crates fetched are the same. Remove when Hermeto reads
-# workspace versions (ADR-003 decision 11).
-inherited=()
-restore_manifests() {
-  local m
-  for m in ${inherited[@]+"${inherited[@]}"}; do
-    mv -f "$m.prefetch-orig" "$m"
-  done
-}
-trap restore_manifests EXIT
-for p in $(printf '%s' "$PREFETCH" | jq -r '[.] | flatten | .[] | select(.type == "cargo") | .path // "."'); do
-  m="$CTX/src/$p/Cargo.toml"
-  [ -f "$m" ] || continue
-  # The line in [package], and the version in [workspace.package], of the same file.
-  awk '/^\[/ { s = $0 } s == "[package]" && /^version\.workspace[[:space:]]*=[[:space:]]*true[[:space:]]*$/ { f = 1 } END { exit f ? 0 : 1 }' "$m" || continue
-  v=$(awk '/^\[/ { s = $0; next } s == "[workspace.package]" && /^version[[:space:]]*=/ { gsub(/^version[[:space:]]*=[[:space:]]*"|"[[:space:]]*$/, ""); print; exit }' "$m")
-  [ -n "$v" ] || die "$p/Cargo.toml inherits its version from a workspace whose version is not in the same file; Hermeto cannot read that"
-  cp -p "$m" "$m.prefetch-orig"
-  inherited+=("$m")
-  awk -v v="$v" '/^\[/ { s = $0 } s == "[package]" && /^version\.workspace[[:space:]]*=[[:space:]]*true[[:space:]]*$/ { print "version = \"" v "\""; next } { print }' "$m.prefetch-orig" >"$m"
-  echo "prefetch: $p/Cargo.toml: version.workspace = true read as \"$v\" for Hermeto only; restored after the prefetch" >&2
-done
-
 # SPDX, to match the image SBOM (ADR-008 §1). Hermeto's default is CycloneDX.
 hermeto fetch-deps --source ./src --output ./hermeto-output --sbom-output-type spdx "$PREFETCH"
-restore_manifests
-inherited=()
-trap - EXIT
 hermeto generate-env ./hermeto-output -o ./hermeto.env --for-output-dir "$IN_BUILD_DIR"
 hermeto inject-files ./hermeto-output --for-output-dir "$IN_BUILD_DIR"
 

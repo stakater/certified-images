@@ -39,23 +39,15 @@ rule set for it, and the scanners do not see Rust crates (ADR-003 decision
 
 ## Prior art
 
-- **Red Hat OpenShift Logging** (read 2026-12-04, `ViaQ/vector` branch
-  `v0.57.0-rh`, `Dockerfile`, `Dockerfile.art`, `Makefile`): a UBI 9 builder
-  with `cmake`, `perl` and `gcc-c++` from RPMs and Rust from `rust-toolset`,
-  `cargo build --release --offline` with **their own, smaller** feature list,
-  and `protoc` **downloaded** by upstream's `install-protoc.sh`. No `.tekton/`
-  in that repository. So it is no reference for `protoc` offline, nor for the
-  features; it is for the UBI runtime and the offline cargo build
-  (`docs/references.md` §15).
+- **Red Hat OpenShift Logging** builds Vector hermetically in Konflux with
+  cachi2/Hermeto's cargo prefetch (⚠️ to read: the `ViaQ/vector` fork's
+  `Containerfile` and `.tekton` pipeline, for how they provide `protoc` and
+  `cmake` offline and which features they build). This is the reference to
+  copy for the build.
 - **Chainguard/Wolfi** builds `vector` with `cargo-auditable`, so scanners
-  read the crates from the binary. ⚠️ Not re-read: `wolfi-dev/os` has no
-  `vector.yaml` at its root any more (404, 2026-12-04); finding the current
-  file would resolve this.
-- Vector's own release builds, confirmed 2026-12-04 in its `Makefile`
-  (`target/%/vector`): `cross build --release --target
-  x86_64-unknown-linux-gnu --no-default-features --features
-  target-x86_64-unknown-linux-gnu`, `CFLAGS=-g0 -O3`, the release profile
-  (fat LTO, one codegen unit), `protoc` 21.12, `cmake` from cross-rs' image.
+  read the crates from the binary (⚠️ to read: wolfi-dev/os `vector.yaml`).
+- Vector's own release builds: `--no-default-features --features
+  target-x86_64-unknown-linux-gnu` (⚠️ to confirm in its Makefile).
 
 ## Design
 
@@ -76,14 +68,12 @@ Answers needed, each shown with a real build:
 - `image.yaml`: `prefetch: [{"type": "cargo", "path": "."}]` (plus `rpm` if
   step 0 needs it); `staging.visibility: public` (owner, 2026-12-04);
   consumers SCO.
-- **The CVE gate sees the crates** (check-image rule 24): the binary is
-  built with `cargo auditable`, and the image carries upstream's exact
-  `Cargo.lock` at `/usr/share/vector/Cargo.lock`. Changed 2026-12-04 from
-  "lockfile only": trivy 0.76.2 reads a `Cargo.lock` in an image (1,293
-  crates) but syft 1.57.2, grype's cataloger, reads none (0), only the data
-  cargo-auditable writes into a binary. cargo-auditable is therefore built
-  from its pinned source (v0.7.8) in the tools stage, with its crates
-  prefetched by `cargo`.
+- **The CVE gate sees the crates:** the image carries upstream's exact
+  `Cargo.lock` at `/usr/share/vector/Cargo.lock`, which trivy and grype both
+  scan as a Rust lockfile. Conservative: it lists every locked crate, also
+  ones a feature did not compile. `cargo-auditable` (Chainguard's way) is the
+  later improvement if the toolchain can carry it offline. A unit check
+  fails if a Rust image has neither.
 - **Functional test** (bats): SCO's own pipeline shape. An `http_server`
   source receives audit events, a VRL `remap` transforms them, a `filter`
   drops what SCO drops, an `aws_s3` sink writes to an S3-compatible store
