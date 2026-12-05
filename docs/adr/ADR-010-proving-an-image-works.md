@@ -1,6 +1,6 @@
 # ADR-010: How the factory proves an image works
 
-- **Status:** Proposed revision 3, 2026-12-03 (decision 11: every run kept, with its platform, and shown on the site; decision 10: all tests converted now, and release upgrades per image in bats; story T.2 steps 2 and 6). Revision 2 (accepted 2026-12-03) and revision 1 are in `archive/`.
+- **Status:** Proposed revision 4, 2026-12-04 (what may be claimed about OpenShift: exactly a passing OpenShift run in the test history; story P.2b level 2). Proposed revision 3 (2026-12-03: decisions 10 and 11), revision 2 (accepted 2026-12-03) and revision 1 are in `archive/`.
 - **Date:** 2026-11-29
 - **References:** `docs/references.md` §10, §13 (Prow and TestGrid). Red Hat Hummingbird's per-image tests (source read ✅), Docker Official Images' test suite (source read ✅), Chainguard's image testing (docs read ✅; its per-image tests are no longer public), OpenShift CI and Konflux integration tests (docs read ✅), Red Hat preflight (source read ✅: static checks only).
 
@@ -37,7 +37,7 @@ Not doing, and why: **running upstream's own end-to-end suite per image** as a s
 ## What "passes checks" may claim
 - With layers 1 to 3: "starts, runs under restricted pod security, and does these named jobs", listing what the test covers. Never "works".
 - An image under a waiver says so wherever its status is shown.
-- Still never "works on OpenShift" (CLAUDE.md) until it has run on one.
+- **OpenShift (revision 4).** An image may be described as "passed on OpenShift <version> on <date>" exactly when the test history (branch `test-history`) holds a passing run of that image whose platform is OpenShift with that version, on that date, and only for the digest that run names. Nothing broader: not "works on OpenShift", not "certified", not for another release, and not on the strength of a kind run. A kind run is still described as "passes the smoke test under restricted pod security". The platform is read from the cluster (`scripts/platform-info.sh`, ClusterVersion), never declared.
 
 ## Consequences
 - \+ Every published image has evidence of doing its job, or a dated statement that it does not yet.

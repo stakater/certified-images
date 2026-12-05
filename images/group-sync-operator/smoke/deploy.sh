@@ -41,9 +41,15 @@ container_security='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":t
 
 # CRDs (left in place, as the other operator tests do), a ClusterRole and
 # binding named after the namespace (removed by cleanup.sh), and one pod.
-kubectl apply --server-side -f "$SRC/config/crd/bases" -f "$groups_crd" >/dev/null
-kubectl wait --for=condition=Established crd/groupsyncs.redhatcop.redhat.io crd/groups.user.openshift.io \
-  --timeout="${TIMEOUT}s" >/dev/null
+# OpenShift serves Group itself (openshift-apiserver), so its CRD is installed
+# only where nothing serves it yet (kind); a CRD there would shadow nothing
+# and be left behind.
+crds=(-f "$SRC/config/crd/bases") established=(crd/groupsyncs.redhatcop.redhat.io)
+if ! kubectl api-resources --api-group=user.openshift.io -o name 2>/dev/null | grep -qx groups.user.openshift.io; then
+  crds+=(-f "$groups_crd") established+=(crd/groups.user.openshift.io)
+fi
+kubectl apply --server-side "${crds[@]}" >/dev/null
+kubectl wait --for=condition=Established "${established[@]}" --timeout="${TIMEOUT}s" >/dev/null
 kubectl create -f "$SRC/config/rbac/role.yaml" --dry-run=client -o json |
   jq --arg name "group-sync-operator-$NS" '.metadata.name = $name' | kubectl apply -f - >/dev/null
 jq -n --arg ns "$NS" --arg name "group-sync-operator-$NS" '{ apiVersion: "v1", kind: "List", items: [

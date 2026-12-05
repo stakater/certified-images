@@ -10,6 +10,9 @@
 # (crossplane and its RBAC manager) are available.
 set -euo pipefail
 
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/../../../scripts/lib.sh"
+
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
@@ -23,26 +26,23 @@ command -v helm >/dev/null || {
   echo "deploy: no chart at $CHART (was the image built here, so that its source is in .ctx/?)" >&2
   exit 1
 }
-case "$IMAGE" in
-  *@*)
-    echo "deploy: a digest reference is not supported yet, got $IMAGE" >&2
-    exit 1
-    ;;
-esac
-repository=${IMAGE%:*}
-tag=${IMAGE##*:}
-
 # Restricted pod security: non-root, no privilege escalation, no capabilities,
 # the default seccomp profile, a read-only root filesystem. With a UID given,
-# run as that arbitrary UID in group 0, as OpenShift does.
+# run as that arbitrary UID in group 0, as OpenShift does. Without one (on
+# OpenShift, which assigns it), null removes the chart's fixed UID and GID
+# 65532: restricted-v2 admits only a UID in the project's range.
 uid=${TEST_RUN_AS_USER:-}
 security=$(jq -cn --arg uid "$uid" '
   { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
     capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } }
-  + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)')
+  + (if $uid == "" then { runAsUser: null, runAsGroup: null } else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)')
 
+# This Crossplane owns Crossplane's cluster-scoped objects, and smoke/cleanup.sh
+# removes them: the OpenShift cluster outlives the test.
+crossplane_claim "$NS" || exit 1
+# The whole reference as the repository, so a digest reference works too.
 helm upgrade --install crossplane-smoke "$CHART" --namespace "$NS" \
-  --set "image.repository=$repository" --set "image.tag=$tag" --set image.pullPolicy=IfNotPresent \
+  --set-string "image.repository=$IMAGE" --set image.ignoreTag=true --set image.pullPolicy=IfNotPresent \
   --set-json "securityContextCrossplane=$security" \
   --set-json "securityContextRBACManager=$security" \
   --wait --timeout "$((TIMEOUT * 2))s" >/dev/null

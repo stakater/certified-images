@@ -1,0 +1,5 @@
+# The label of this repository's self-hosted runner on OpenShift (story P.2b
+# level 2). Only the `openshift` job in build-certify.yaml may use it (ADR-007).
+self-hosted-runner:
+  labels:
+    - openshift-smoke

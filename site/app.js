@@ -100,7 +100,7 @@ function footer(data) {
     el("span", {}, "Generated " + when(data.generated)),
     el("span", {}, "from ", el("a", { href: data.source + "/tree/" + data.commit }, "commit " + data.commit.slice(0, 7))),
     data.offline ? el("span", { class: "bad" }, "Generated without the registry, GitHub or Red Hat: releases and statuses are not shown.") : null,
-    el("span", {}, "Tests run under restricted pod security on a test cluster. Nothing here has been run on OpenShift."),
+    el("span", {}, "Every release is tested under restricted pod security on a test cluster; an image says it ran on OpenShift only when a recorded run passed there."),
   ].filter(Boolean);
 }
 
@@ -202,6 +202,7 @@ function renderCatalog(data, root, foot) {
 
 // ---------------------------------------------------------------- one image
 function overviewTab(image, rel) {
+  const os = image.tests && image.tests.openshift; // newest passing OpenShift run, from the test history
   const checks = [
     ["Built from the pinned source, with the network off", "Upstream " + image.upstream.version + " at commit " + image.upstream.commit.slice(0, 12) + ". Dependencies were fetched and hash-checked first; the build itself could not download anything."],
     ["Image test", "Labels, licence files, a non-root user, and it starts as an arbitrary user in group 0."],
@@ -213,6 +214,7 @@ function overviewTab(image, rel) {
     image.stacks.length ? ["Works with the images it is deployed with", "Part of the " + image.stacks.join(", ") + " stack: built from the same commit as the others and run together with them."] : null,
     ["CVE gate", "No fixable critical or high vulnerability when the release was built."],
     ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
+    os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned. See the Tests tab."] : null,
   ].filter(Boolean);
   return [
     el("section", { class: "card" },
@@ -222,7 +224,7 @@ function overviewTab(image, rel) {
     el("section", { class: "card warn" },
       el("h2", {}, "What was not checked"),
       el("ul", { class: "dots" },
-        el("li", {}, "It has not been run on OpenShift. The tests run under restricted pod security on a test cluster, which approximates it."),
+        !os ? el("li", {}, "It has not passed on OpenShift yet. The tests run under restricted pod security on a test cluster, which approximates it.") : null,
         !image.checks.functional ? el("li", {}, "It has no test of what it does, only that it starts and answers.") : null,
         image.redhat.status !== "listed" ? el("li", {}, "It is not certified by Red Hat.") : null,
         rel && rel.provenance !== "verified" ? el("li", {}, "The newest release's build provenance did not verify when this page was generated.") : null)),

@@ -1,0 +1,4 @@
+# The STUNner stack: the gateway operator and stunnerd, the dataplane it runs
+# for every Gateway. The operator does nothing without stunnerd (issue #120).
+stunner-gateway-operator
+stunnerd

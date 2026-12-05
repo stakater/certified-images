@@ -10,7 +10,8 @@
 #
 # Writes <output-dir>/test.log and platform.json (and the pinned source to <output-dir>/src,
 # for tests that install upstream's chart) and prints key=value lines: published, tag,
-# ref, digest, result (passed or failed). Exits 0 whether the test passes or
+# ref, digest, result (passed or failed); or, on OpenShift for an image with
+# test.openshiftWaiver, only waived=<reason>. Exits 0 whether the test passes or
 # fails; it fails only if it could not look. The caller decides what a failed
 # test means.
 set -euo pipefail
@@ -24,6 +25,17 @@ OUT=${2:?usage: retest-image.sh images/<name> <output-dir>}
 DIR=$(cd "${DIR%/}" && pwd)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+
+# test.openshiftWaiver (ADR-007 rev 5, check-image rule 25): the shared
+# OpenShift cluster cannot test this image. Say why and nothing else: no
+# run, no record, no issue, and never a pass.
+if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
+  reason=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq -r '.test.openshiftWaiver.reason // empty')
+  if [ -n "$reason" ]; then
+    echo "waived=$reason"
+    exit 0
+  fi
+fi
 
 plan=$("$ROOT/scripts/publish-plan.sh" "$DIR")
 repo=$(printf '%s\n' "$plan" | sed -n 's/^staging_repository=//p')
@@ -55,7 +67,14 @@ echo "published=true"
 echo "tag=$tag"
 echo "ref=$ref"
 echo "digest=$digest"
-if SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_CLUSTER="retest-$(basename "$DIR")" "$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR" >"$OUT/test.log" 2>&1; then
+# RETEST_PLATFORM=openshift: level 2, on the OpenShift cluster kubectl points
+# at, by digest (scripts/smoke-openshift.sh); otherwise a throwaway kind cluster.
+if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
+  smoke=("$ROOT/scripts/smoke-openshift.sh" "${ref%:*}@$digest" "$DIR")
+else
+  smoke=("$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR")
+fi
+if SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1; then
   echo "result=passed"
 else
   echo "result=failed"

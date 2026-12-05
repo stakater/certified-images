@@ -34,7 +34,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
 
 ## Status
-**Pull requests build and check every image end to end. Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
+**Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
 
 | Stage | State |
 |---|---|
@@ -42,19 +42,20 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | Pinned source → Hermeto prefetch → offline build | Runs on every PR |
 | Start-up test, SBOMs, CVE gate, preflight dry run | Runs on every PR |
 | **Smoke test as a pod** on a local cluster under restricted pod security | Runs on every PR. An approximation of OpenShift, **not OpenShift** |
-| Smoke test on a real OpenShift cluster, gating promotion to Red Hat | Not built. Needs a cluster and credentials (story P.2b, level 2) |
+| Smoke test on a real OpenShift cluster (level 2), gating promotion to Red Hat, and daily on every published release | The runner exists, inside a cluster **shared** with other workloads and their secrets (ADR-007 rev 5), and has passed level 2 by hand in one namespace (dex, prometheus, netbird-management, 2026-12-04). A fresh project per run, the leftover check and the daily re-test need the RBAC in `deploy/openshift-runner/`; rev 5 narrows it, and the cluster's owners must re-apply it while the runner is idle. Fourteen images (Crossplane and its packages, the operators that install CRDs) cannot be tested on this cluster, and traefik is vanilla-only by design; all fifteen are tested on kind only (owner, 2026-12-04) (story P.2b, level 2) |
 | Release numbering, push, promotion by digest | Rehearsed on every PR against a throwaway local registry |
 | **Staging to GHCR**: push, cosign signature, SBOM attestations, provenance | Works. First run 2026-11-26. Provenance verified from outside CI with `gh attestation verify`; the `cosign verify` commands have not been run yet |
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
 | **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Publication waits on Red Hat's export approval, so a pull from Red Hat's address is **not yet seen** |
 | **Daily re-scan** of published images, one issue per image, automatic fix pull request | Built. The re-scan was run by hand against the three published images (no findings). The scheduled run, the issue and the automatic pull request have **not run yet** |
+| **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1`, pinned by digest in `tools.env`; every build prefetches with it |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-04: 29 of 31 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 33 of 35 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
@@ -70,6 +71,7 @@ Images:
 | `provider-keycloak` | crossplane-contrib/provider-keycloak, a Crossplane provider (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-keycloak`, public by declaration; nothing published yet | No component yet |
 | `provider-helm` | crossplane-contrib/provider-helm, a Crossplane provider (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-helm`, public by declaration; nothing published yet | No component yet |
 | `provider-vault` | upbound/provider-vault, a Crossplane provider for Vault and OpenBao (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-vault`, public by declaration; nothing published yet | No component yet |
+| `vector` | vectordotdev/vector (Rust, MPL-2.0; upstream's x86_64 release features; story L.1) | ⚠️ Not built yet: the prefetch needs the factory's patched Hermeto (ADR-003 decision 12, pinned by #236; #179, `docs/planning/l1-rust-images-vector.md`) | `ghcr.io/stakater/ubi/vector`, public by declaration; nothing published yet | No component yet |
 | `function-kcl` | crossplane-contrib/function-kcl **and** kcl-lang/kcl: the function (Go) and its KCL engine (Rust), both built here (**Crossplane package**, `kind: xpkg`; story K.1) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-kcl`, public by declaration; nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
@@ -90,6 +92,9 @@ Images:
 | `cert-manager-controller` | cert-manager/cert-manager, the controller. For SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-controller`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-cainjector` | cert-manager/cert-manager, the CA injector (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-cainjector`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-webhook` | cert-manager/cert-manager, the admission webhook (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-webhook`, public by declaration; nothing published yet | No component yet |
+| `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
+| `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
+| `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11). Needs the Gateway API v1.7.0 CRDs: OpenShift 4.21 serves v1.2.1 (⚠️ from release notes, not yet read from the cluster) and its Ingress Operator refuses changes, so its OpenShift run stops at deploy, naming what is missing (run 47387933236, issue #235) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
@@ -205,7 +210,7 @@ sequenceDiagram
 
 ### What a merge to main runs
 
-The same job as above, then two stages. Staging needs no secrets. The Red Hat stage runs only when the image has a component ID and its secrets exist.
+The same job as above, then two stages. Staging needs no secrets. The Red Hat stage runs only when the image has a component ID and its secrets exist, and it is a separate job: between the two, an `openshift` job runs the staged digest on a real OpenShift cluster, and Red Hat is not reached unless that passes (story P.2b level 2; written, not yet run).
 
 ```mermaid
 sequenceDiagram
@@ -333,14 +338,16 @@ scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
 Makefile                        # make verify (checks on the repo), make image (build + check one image)
 tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
+tools/hermeto/                  # a patched Hermeto, while its fix waits upstream (ADR-003 decision 12, issue #221): Containerfile, patches, self-test
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)
-.github/workflows/images.yaml         # calls it for every image on pull requests (read-only)
+.github/workflows/images.yaml         # calls it on pull requests for the images the change can affect (pr-images.sh; read-only)
 .github/workflows/publish.yaml        # calls it with publish=true on merges to main: stage to GHCR, then Red Hat when ready
 .github/workflows/verify.yaml         # make verify on pull requests
 .github/workflows/rescan.yaml         # daily: scan published images, keep an issue per image, open a fix pull request
 .github/workflows/pyxis-probe.yaml    # manual: what Red Hat's API returns for a component, names only
 .github/workflows/rh-submit.yaml      # manual, OUTWARD-FACING: submit a tag already on GHCR to Red Hat (setup B)
+.github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
 ```
@@ -359,7 +366,7 @@ On a pull request, per image:
 
 Two separate jobs prove the checks can fail: a build step cannot reach the network (`make test-hermetic`), and the smoke test rejects an image that writes to its root filesystem or never serves (`make test-smoke`).
 
-On a merge to `main` that touches an image (`publish.yaml`), the same job continues.
+On a merge to `main` that touches an image (`publish.yaml`), the same job continues with stage 1. For an image that goes to Red Hat, two more jobs follow: `openshift` runs the staged digest on a real OpenShift cluster under `restricted-v2` (`scripts/smoke-openshift.sh`, on a self-hosted runner inside the cluster), and `redhat` runs stage 2 only if that passed.
 
 **Stage 1, every image: GHCR.** Needs no secrets.
 
@@ -462,7 +469,7 @@ Checked by running it (2026-11-25):
 - **A package created by this public repository is public by default.** Each image declares its staging visibility (private unless stated), and the pipeline fails if a package is more open than declared.
 
 Still unverified:
-- [ ] **That an image works on OpenShift itself.** The smoke test runs on a local Kubernetes cluster with restricted pod security, which approximates OpenShift's `restricted-v2`. It does not exercise OpenShift's SCC admission, its UID ranges, SELinux or FIPS mode. Level 2 of story P.2b runs the same test on a real OpenShift cluster.
+- [ ] **That an image works on OpenShift itself.** The smoke test runs on a local Kubernetes cluster with restricted pod security, which approximates OpenShift's `restricted-v2`. It does not exercise OpenShift's SCC admission, its UID ranges, SELinux or FIPS mode. Level 2 of story P.2b runs the same tests on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` with a UID the cluster assigns. An image may be described as "passed on OpenShift <version> on <date>" only when its test history holds that run (ADR-010 rev 4). SELinux and FIPS mode are whatever that cluster has, and are not asserted.
 - [ ] That OpenCost does its job. It has no functional test: producing cost data needs real metrics, which is story P.3. Reloader has one (a ConfigMap change rolls the workload, an unrelated one does not), so far run only on a local cluster, not on OpenShift.
 - [ ] That a Red Hat-hosted image pulls from `registry.connect.redhat.com` once published. The pipeline's part ran on 2026-11-27 (login, copy by digest, signing, submission); publication waits on export approval.
 - [x] `cosign verify` and `cosign verify-attestation` against published images from outside CI (2026-11-28, cosign 3.1.5): pass for seven images; cosign 2.6.1 cannot see the signatures.

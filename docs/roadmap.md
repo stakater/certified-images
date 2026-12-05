@@ -35,6 +35,18 @@ possible before any CI exists.*
   `scripts/new-image.sh`; it fails on a deliberately broken fixture for each;
   a Claude Code edit hook runs it after edits to those files.
 
+**Story DX.3 — a pull request tests only what it can affect** 👍 *(approved by the owner 2026-12-04: "test only what changed"; planning: [dx3-pr-tests-what-changed](planning/dx3-pr-tests-what-changed.md))*
+*As the factory team, I want a pull request that changes one image to build
+and test that image, its stacks and the images whose tests use it, so that a
+one-image change does not wait about 45 minutes for 28 images it cannot have
+changed.*
+- **Done:** `scripts/pr-images.sh` lists what a pull request must test: the
+  changed images, the images whose own files name them, and the stacks of all
+  of those; a stack change tests the stack and its images; docs test nothing;
+  any other file tests everything, as before. `images.yaml` uses it on pull
+  requests and tests everything otherwise. Each rule has a case in
+  `tests/run.sh`.
+
 ## Phase 1 — walking skeleton: OpenCost
 
 **Story P.1 — a pull request builds OpenCost hermetically** 🔨 *(planning: [p1-opencost-pr-build](planning/p1-opencost-pr-build.md))*
@@ -123,16 +135,51 @@ promoted to Red Hat.*
   pod security as an approximation.
 - **State:** level 1 is done: every PR runs the smoke test on a local cluster
   under restricted pod security, and two broken fixtures prove it can fail.
-  Level 2 (a real OpenShift cluster, gating promotion) is not built.
+  Level 2 (a real OpenShift cluster, gating promotion) is written: the
+  pipeline is split into build, openshift and redhat jobs, and the openshift
+  job runs the staged digest on an OpenShift cluster from a self-hosted
+  runner (planning: [p2b-level2-openshift](planning/p2b-level2-openshift.md),
+  ADR-007 rev 4). The runner exists and passed level 2 by hand on
+  2026-12-04 in one namespace. 2026-12-04, owner: each run gets a fresh
+  project and the runner a scoped ClusterRole (`deploy/openshift-runner/`,
+  applied by the cluster's owners); nothing may be left on the cluster; the
+  daily re-test also runs there. Same day, corrected: the cluster is
+  **shared** with other workloads and their secrets, not dedicated, so
+  ADR-007 rev 5 narrows the role (no CRD writes; ClusterRoles changed or
+  deleted only by name), and the fourteen images that need escalate/bind,
+  webhooks or CRDs get no OpenShift run there (owner: kind only until P.2e). ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.
-- **Open for level 2:** which OpenShift cluster, and who provides its
-  service-account credentials and a GHCR pull secret.
+- **Answered for level 2 (2026-11-30):** a new cluster, for the runners of
+  Stakater's public repositories only, which does not exist yet; the
+  credentials are the runner pod's own service account, with rights in one
+  namespace. No GHCR pull secret: a private staged image cannot be tested yet.
 - **Why this exists:** today nothing runs the image on OpenShift. The checks
   prove it starts with `--help` as an arbitrary UID in a plain container
   engine, and that it passes Red Hat's static checks. Neither proves it serves
   requests, runs with a read-only root filesystem, or works under an SCC.
+
+**Story P.2e — tested on several OpenShift versions at once** 📝 *(raised by the owner 2026-12-04: "we need to support testing and validation on multiple and different OpenShift cluster versions; maybe 3 versions at the same time")*
+*As anyone shipping a factory image to OpenShift customers, I want every image
+proven on each OpenShift version we support, not one, so that "passed on
+OpenShift" is true for the version a customer actually runs.*
+- **Why:** P.2b level 2 tests on one cluster, shared with other workloads,
+  so it proves one version, and cannot test the fourteen images that need
+  escalate/bind, webhooks or CRDs (ADR-007 rev 5); dedicated clusters here
+  could. Customers run several; OpenShift also changes what is available by
+  version (Gateway API resources: BackendTLSPolicy from 4.22, TLSRoute later;
+  SCO requires 4.22+, epic SA-9862).
+- **Shape (to plan):** one dedicated cluster per supported version (likely
+  three, e.g. the minimum, the current and the next), each with its own
+  self-hosted runner labelled by version (`openshift-smoke-4.22`, ...), the same
+  scoped RBAC (`deploy/openshift-runner/`), the same leftover snapshot and
+  janitor; level 2 and the daily re-test run as a matrix over the versions;
+  promotion to Red Hat needs every supported version to pass; the test history
+  and the site show the result per version; claims stay per version ("passed
+  on OpenShift 4.22 and 4.23 on <date>"). Decide which versions, how they are
+  upgraded and retired, and the cost.
+- **Depends on:** P.2b level 2 (#186) working on one cluster first.
 
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
@@ -306,6 +353,16 @@ images we publish without anyone copying digests by hand.*
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
 
+**Story L.1 — Rust as an image's main language, starting with Vector** 🔨 *(in progress 2026-12-04, PR #179; the Hermeto defect is worked around by the factory's patched Hermeto, ADR-003 decision 12 (#225, pin #236); approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
+*As the SCO team, I want Vector built from source by the factory, so that the
+collector of SCO's audit logs is hardened, scanned and proven like every
+other image.*
+- **Done:** a spike shows Vector builds offline from its pinned commit with
+  typed prefetch only; `images/vector` is published with a functional test
+  of SCO's pipeline shape, an upgrade test of its disk buffer, and a CVE gate
+  that sees its crates; ADR-003 revised for Rust as a main language.
+- **Licence:** MPL-2.0, signed off by the owner's decision to build it.
+
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
@@ -382,7 +439,7 @@ mirror, so that showback works without internet access.*
 - A public page of the patch SLA per image.
 - Offer OpenCost's dependency bump upstream and record the PR link in `image.yaml` (ADR-002 rule 2).
 - Make the pipeline callable from another repository (ADR-006), then move Reloader's build to the Reloader repository.
-- Split the pipeline into build-and-stage, test-on-OpenShift, promote-to-Red-Hat, once the OpenShift runner exists (P.2b level 2).
+- OpenCost on OpenShift: its smoke fixtures need cluster-scoped RBAC and a fixed UID, which the level 2 namespace does not allow. Due when it gets a Partner Connect component.
 - Reloader Console (Partner Connect component `6af9ac3f8523cfd9714c7645`) and Reloader Gateway (`6af9ac54ad3a47dac910b90b`): components exist; their source repository and release tags are not yet known to this repo.
 - First external caller of the reusable workflow: template-operator-v2 (ADR-006).
 - Crossplane core (`images/crossplane`) is added as a `kind: container` image so providers have something certified to run on; first built by the pull request that adds it. Admission (a) checked 2026-11-27: Red Hat's catalog API lists no container repository named or described as Crossplane, from Red Hat or any partner; the only Crossplane entries are operator bundles from IBM (last bundle 2024) and the community (Upbound's `universal-crossplane`, Crossplane 1.5), neither a Red Hat image. ⚠️ The consuming product's name is not confirmed.

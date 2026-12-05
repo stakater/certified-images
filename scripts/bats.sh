@@ -17,6 +17,18 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 FILE=${1:?usage: bats.sh <file.bats>}
+# TAP -> the lines the pipeline reads. A skipped case is neither passed nor
+# failed: it becomes "skip - <name> (<reason>)", so it is shown and never
+# counted as a pass.
+tap_lines() {
+  sed -e 's/ # in [0-9]* ms$//' \
+    -e 's/^ok [0-9]* \(.*\) # skip \(.*\)$/skip - \1 (\2)/' -e 's/^ok [0-9]* \(.*\) # skip$/skip - \1/' \
+    -e 's/^ok [0-9]* /ok   - /' -e 's/^not ok [0-9]* /FAIL - /'
+}
+if [ "$FILE" = --tap-lines ]; then
+  tap_lines
+  exit 0
+fi
 [ -f "$FILE" ] || {
   echo "bats.sh: no such test file: $FILE" >&2
   exit 1
@@ -46,5 +58,4 @@ mkdir -p "$report"
 # --abort: the cases of a file build on each other, so the first failure is the
 # cause and the rest would only repeat it.
 BATS_LIB_PATH="$cache/lib" "$cache/opt/bats/bin/bats" --abort --formatter tap \
-  --report-formatter junit --output "$report" "$FILE" |
-  sed -e 's/^ok [0-9]* /ok   - /' -e 's/^not ok [0-9]* /FAIL - /' -e 's/ # in [0-9]* ms$//'
+  --report-formatter junit --output "$report" "$FILE" | tap_lines

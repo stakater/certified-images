@@ -1,0 +1,80 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04 (issue #120):
+#   (a) no Red Hat image: Red Hat's catalog lists no repository matching
+#       "stunner" (catalog API, 2026-12-04), and it is not in Red Hat Hardened
+#       Images (checked 2026-12-02, issue #120);
+#   (b) Apache-2.0: LICENSE at v2.0.2, one module, no other licence file in
+#       the tree. Upstream sells premium tiers that a customer key unlocks at
+#       run time (CUSTOMER_KEY); the code that checks it is in this Apache-2.0
+#       tree, and nothing here uses a key;
+#   (c) maintained: v2.0.2 released 2026-11-18;
+#   (d) SCO deploys it (it runs docker.io/l7mp/stunner-gateway-operator:1.2.1).
+# Upstream commits go.sum (ADR-003).
+#
+# SCO runs 1.2.1; this is 2.0.2, the latest release. A major version is a
+# separate upgrade for SCO (issue #120): it moves to this image when it moves
+# to STUNner 2.
+#
+# The operator runs stunnerd, STUNner's dataplane, for every Gateway. That is
+# images/stunnerd; stacks/stunner runs our two images together.
+kind: container
+name: stunner-gateway-operator
+displayName: Stakater build of the STUNner gateway operator
+summary: "STUNner gateway operator rebuilt from source on Red Hat UBI"
+description: >-
+  The STUNner gateway operator configures STUNner, a Kubernetes media gateway for WebRTC and other real-time media, from Kubernetes Gateway API resources: for each Gateway of its GatewayClass it runs stunnerd pods and serves them their configuration, including the routes to the media backends. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [stunner, stunner-gateway-operator, operator, gateway-api, turn, webrtc, media-gateway]
+
+upstream:
+  repo: https://github.com/l7mp/stunner-gateway-operator
+  # renovate: datasource=github-tags depName=l7mp/stunner-gateway-operator
+  version: v2.0.2
+  commit: 2bb37090c7d3da4e5c5d25f0f639847fd1949c02   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose:
+#   - USER 1001 in place of 65532. The binary's path (/manager) and the
+#     entrypoint are the same.
+#   - The build date is not compiled in, so the same source gives the same binary.
+test:
+  # Not run on the shared OpenShift cluster (ADR-007 rev 5, check-image rule 25):
+  # never a pass, and no OpenShift claim (ADR-010 rev 4).
+  openshiftWaiver:
+    reason: "its test installs STUNner's own CRDs and APIServices cluster-wide, which the shared OpenShift cluster's runner may not write (run 47432413224); https://github.com/stakater/hardened-images/issues/237"
+    until: 2027-01-03
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # No version flag; it logs its version first thing, and then fails without
+  # a cluster to talk to (ADR-010, rule 22).
+  version:
+    command: ["--kubeconfig=/no/such/kubeconfig"]
+  badConfig:
+    command: ["--kubeconfig=/no/such/kubeconfig"]
+    message: "/no/such/kubeconfig"
+
+# Smoke test: it needs its CRDs, the Gateway API CRDs and RBAC, so it deploys
+# itself (smoke/deploy.sh), all from the pinned upstream source.
+# functional/test.sh then makes a Gateway of a GatewayClass it owns and a
+# UDPRoute to a UDP echo server, and relays through the stunnerd it starts with
+# a TURN client. The dataplane there is upstream's stunnerd
+# (STUNNERD_UPSTREAM_IMAGE in tools.env); stacks/stunner runs ours.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of Apache-2.0 software on UBI, which SCO on vanilla
+# Kubernetes must pull without a login.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (issue #120)

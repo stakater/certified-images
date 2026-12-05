@@ -165,7 +165,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
 | Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
-| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
+| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it gates promotion to Red Hat, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Functional | What the image does, not just that it starts. **Required for every image** (ADR-010): `functional/test.sh` runs against the running image and its exit status decides. An image without one carries `test.functionalWaiver` in `image.yaml`, with a reason and a date at most 30 days ahead on which the rule fails. The same test runs wherever the pipeline has a cluster | `images/<name>/functional/test.sh`, run by `scripts/smoke-test.sh` |
 | Stack | Images that only work together are built from the same checkout and run with each other, not with upstream's builds of their peers | `stacks/<name>/images`, `stacks/<name>/test.sh`, run by `scripts/stack-test.sh`, `make stack STACK=<name>` |
 | End to end | A PR run goes prefetch → offline build → SBOM → CVE gate → preflight → publish rehearsal against a local registry; a separate job proves builds cannot reach the network | `build-certify.yaml`, `make test-hermetic` |
@@ -189,9 +189,14 @@ Rules for working with it:
   SA-9845). For a Crossplane package
   the stand-in goes into its DeploymentRuntimeConfig. A test may use only
   `kubectl` and its own namespace.
-- Never say an image "works on OpenShift" on the strength of the smoke test.
-  Until it runs on a real OpenShift cluster, say "passes the smoke test under
-  restricted pod security".
+- Never say an image "works on OpenShift". Say "passed on OpenShift
+  <version> on <date>" exactly when its test history holds that passing
+  OpenShift run (ADR-010 rev 4), for that digest, and nothing broader.
+  Otherwise say "passes the smoke test under restricted pod security".
+- The OpenShift test cluster outlives every run: a test must delete every
+  cluster-scoped object it makes (`smoke/cleanup.sh`, `teardown_file`), or
+  the run fails (`scripts/leftovers-allowed.txt` lists, with reasons, the
+  only exceptions).
 - `make image` under emulation on an Apple Silicon Mac is very slow. Use the
   PR's CI run as the image-level evidence and say that you did.
 - For anything the checks do not cover, say plainly what was checked by hand
@@ -216,7 +221,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor, and extraSources for a part built from a second repository), deviations, test command, Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor, and extraSources for a part built from a second repository), deviations, test command (and test.openshiftWaiver for an image the shared OpenShift cluster cannot test, rule 25), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -248,6 +253,9 @@ tests/e2e/, scripts/e2e.sh     payload and upgrade tests in Go (sigs.k8s.io/e2e-
 scripts/functional-lib.sh      helpers a functional test may source: restart a pod from its own definition (cleanly or by force), start a client pod that has curl
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
+scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
+scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster; leftovers-allowed.txt: what may stay, and why
+deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/push-image.sh          pushes and prints the digest reference; assert-tag-free.sh refuses an existing tag
@@ -259,6 +267,7 @@ scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: de
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
+scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
@@ -268,6 +277,7 @@ scripts/test-result.sh         what was tested, from the tests' own logs, as an 
 scripts/retest-image.sh        tests the newest published release again, without rebuilding; report-test.sh keeps one issue per image that fails
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
+tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)

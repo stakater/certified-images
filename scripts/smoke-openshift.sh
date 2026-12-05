@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Level 2 smoke test: run scripts/smoke-test.sh on OpenShift.
+#   scripts/smoke-openshift.sh <image-ref> images/<name>
+#
+# Runs a published image, by digest, on the OpenShift cluster kubectl points
+# at: the smoke test, the functional test, its re-run, the mutation check and,
+# given SMOKE_PREVIOUS_IMAGE, the upgrade test, exactly as level 1 runs them on
+# kind. The cluster assigns the UID, and every pod must be admitted under the
+# restricted-v2 SCC.
+#
+# The cluster is shared with other workloads and outlives every run
+# (ADR-007 rev 5). So by default each run gets a fresh project, made with
+# a ProjectRequest (the runner is admin of that project only) and deleted
+# after; what earlier runs left is swept first; and the run fails if any
+# cluster-scoped object it created is still there after its cleanup.
+# SMOKE_NAMESPACE=<ns> instead runs in one existing namespace that the
+# cluster's owners made (#70's mode), emptied before and after.
+#
+# SMOKE_PLATFORM_OUT, if set, receives the platform (scripts/platform-info.sh),
+# even when the test fails, for the test record and the signed result. It
+# must be OpenShift: a run elsewhere is not level 2.
+#
+# kubectl comes from KUBECTL_IMAGE and helm from HELM_IMAGE (tools.env). Credentials are whatever it
+# finds: the pod's service account on the in-cluster runner, a kubeconfig on a
+# laptop. See docs/planning/p2b-level2-openshift.md.
+set -euo pipefail
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/lib.sh"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+REF=${1:?usage: smoke-openshift.sh <image-ref> images/<name>}
+DIR=${2:?usage: smoke-openshift.sh <image-ref> images/<name>}
+SMOKE_TEST=${SMOKE_TEST:-$ROOT/scripts/smoke-test.sh}
+PLATFORM_INFO=${PLATFORM_INFO:-$ROOT/scripts/platform-info.sh}
+
+BIN=$(mktemp -d)
+trap 'rm -rf "$BIN"' EXIT
+
+# The binary from the pinned image, not whatever the machine has.
+pinned_kubectl "$BIN" || {
+  echo "smoke-openshift: could not get kubectl from $KUBECTL_IMAGE" >&2
+  exit 1
+}
+# helm too: deploy scripts install fixtures' charts, and the runner has none.
+pinned_helm "$BIN" || {
+  echo "smoke-openshift: could not get helm from $HELM_IMAGE" >&2
+  exit 1
+}
+export PATH="$BIN:$PATH"
+
+project=1
+[ -z "${SMOKE_NAMESPACE:-}" ] || project=""
+rc=0
+SMOKE_PROJECT_REQUEST="$project" \
+  SMOKE_RUN_AS_USER="" \
+  SMOKE_REQUIRE_SCC=restricted-v2 \
+  SMOKE_LEFTOVERS=fail \
+  "$SMOKE_TEST" "$REF" "$DIR" || rc=$?
+
+if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
+  if ! "$PLATFORM_INFO" >"$SMOKE_PLATFORM_OUT"; then
+    rm -f "$SMOKE_PLATFORM_OUT"
+    echo "FAIL - could not read the platform (the runner needs get on nodes and clusterversions.config.openshift.io, deploy/openshift-runner/)" >&2
+    exit 1
+  fi
+  platform=$(jq -r '.platform' "$SMOKE_PLATFORM_OUT")
+  if [ "$platform" != openshift ]; then
+    echo "FAIL - this cluster is $platform, not OpenShift: this is not a level 2 run" >&2
+    exit 1
+  fi
+  echo "ok   - ran on OpenShift $(jq -r '."openshift-version"' "$SMOKE_PLATFORM_OUT")"
+fi
+exit "$rc"

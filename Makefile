@@ -9,22 +9,23 @@ ENGINE ?= docker
 # Tool images are pinned in tools.env, the one place Renovate maintains.
 include tools.env
 export HADOLINT_IMAGE SHELLCHECK_IMAGE ACTIONLINT_IMAGE ZIZMOR_IMAGE RENOVATE_IMAGE YQ_IMAGE \
-	HERMETO_IMAGE SYFT_IMAGE TRIVY_IMAGE PREFLIGHT_IMAGE REGISTRY_IMAGE CRANE_IMAGE KIND_NODE_IMAGE COSIGN_IMAGE GRYPE_IMAGE
+	HERMETO_IMAGE SYFT_IMAGE TRIVY_IMAGE PREFLIGHT_IMAGE REGISTRY_IMAGE CRANE_IMAGE KIND_NODE_IMAGE COSIGN_IMAGE GRYPE_IMAGE KUBECTL_IMAGE
 
 # What each target checks. Tests override these to point at broken fixtures.
-CONTAINERFILES  ?= $(wildcard images/*/Containerfile)
+CONTAINERFILES  ?= $(wildcard images/*/Containerfile tools/*/Containerfile)
 SHELL_SCRIPTS   ?= $(wildcard scripts/*.sh tests/*.sh images/*/functional/*.sh images/*/smoke/*.sh stacks/*/test.sh)
 WORKFLOWS       ?= $(wildcard .github/workflows/*.yaml .github/workflows/*.yml)
 RENOVATE_CONFIG ?= renovate.json
 IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
+TOOL_DIRS       ?= $(patsubst %/,%,$(wildcard tools/*/))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-approved e2e test \
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved e2e test \
         test-result \
-	build test-image scan preflight image test-hermetic publish-rehearsal smoke test-smoke stack site
+	build test-image scan preflight image test-hermetic publish-rehearsal smoke smoke-openshift test-smoke stack site
 
-verify: lint check-renovate check-images check-approved test ## run every check
+verify: lint check-renovate check-images check-tools check-approved test ## run every check
 	@echo "verify: all checks passed"
 
 lint: lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go
@@ -65,6 +66,9 @@ check-approved: ## the approved list and each product's in-use file (scripts/app
 check-images: ## our own rules for every images/<name>/ (scripts/check-image.sh)
 	@test -n "$(IMAGE_DIRS)" || { echo "check-images: no image directories found" >&2; exit 1; }
 	@rc=0; for d in $(IMAGE_DIRS); do ENGINE=$(ENGINE) scripts/check-image.sh "$$d" || rc=1; done; exit $$rc
+
+check-tools: ## patched pipeline tools under tools/<name>/ (scripts/check-tool.sh, ADR-003 decision 12)
+	@rc=0; for d in $(TOOL_DIRS); do scripts/check-tool.sh "$$d" || rc=1; done; exit $$rc
 
 test: ## tests for the scripts, and a self-test that every check can fail
 	ENGINE=$(ENGINE) tests/run.sh
@@ -116,6 +120,9 @@ site: ## generate the catalogue site into _site/
 	@rm -rf "$(SITE_OUT)" && mkdir -p "$(SITE_OUT)"
 	cp site/index.html site/image.html site/app.js site/style.css "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"
+
+smoke-openshift: ## run a staged image (REF=<digest ref>) as a pod on OpenShift under restricted-v2
+	ENGINE=$(ENGINE) scripts/smoke-openshift.sh $(REF) $(IMAGE_DIR)
 
 test-smoke: ## prove the smoke test rejects images that do not work
 	ENGINE=$(ENGINE) scripts/test-smoke.sh

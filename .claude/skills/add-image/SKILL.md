@@ -25,15 +25,23 @@ report; do not scaffold.
 Also confirm upstream commits a lockfile (`go.sum` for Go). Without one the
 image is not admitted (ADR-003).
 
-Only Go upstreams have a template today. For another language, stop and say
-that a template and a Hermeto fetcher check are needed first; that is a story.
+Go and Rust upstreams have a template (`scripts/templates/go/`, `rust/`). For
+a Rust upstream pass `rust` as a fourth argument to `new-image.sh`, and read
+ADR-003 decision 13 and `images/vector`: the image builds with cargo-auditable
+and ships upstream's `Cargo.lock` (check-image rule 25), and a build tool the
+Rust image lacks is built from a pinned source. For another language, stop and
+say that a template and a Hermeto fetcher check are needed first; that is a
+story.
 A Go program with a web UI built with pnpm is covered (ADR-003 §8): see
 `images/prometheus` for the extra build stage and the `pnpm` prefetch entries.
+A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
+(corepack, `packageManager`), is covered too (ADR-003 §11): see `images/traefik`
+for the lockfile of our own that brings Yarn, and the checksum check.
 
 ## 2. Scaffold
 
 ```
-scripts/new-image.sh <name> <owner/repo> <tag>
+scripts/new-image.sh <name> <owner/repo> <tag> [go|rust]
 ```
 
 It resolves the tag to its commit and writes `images/<name>/image.yaml` and
@@ -61,7 +69,8 @@ In `image.yaml`:
   `smoke.env` and `smoke.args` set what it needs to start.
 - If it cannot start alone (it needs API access or a dependency), add fixtures
   in `images/<name>/smoke/*.yaml`. `__NAMESPACE__` is replaced with the test
-  namespace. See `images/opencost/smoke/` for RBAC and a stub Prometheus.
+  namespace, and `__RUN_AS_USER__` with the test's UID (the line is dropped on
+  OpenShift, which assigns it): never write a fixed UID. See `images/opencost/smoke/` for RBAC and a stub Prometheus.
   Keep fixtures minimal: the test shows the image runs and serves, not that it
   does its job.
 - If it cannot be tested as one bare pod at all (it needs an init step, or

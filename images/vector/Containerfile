@@ -1,0 +1,191 @@
+# Stakater build of Vector: rebuilt from upstream source on Red Hat UBI.
+# The first image whose main language is Rust (story L.1, ADR-003 decision 13).
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into
+# ./src, with the sources of two build tools under src/_sources/, and
+# Hermeto-prefetches the crates of upstream's Cargo.lock into ./hermeto-output;
+# then everything here runs with the network off.
+# Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# 1.100.0 is upstream's rust-toolchain.toml at the pinned commit. Debian 12:
+# glibc 2.36, newer than UBI 9's 2.34, so the build checks what the binary
+# needs (ADR-003 decision 9).
+# renovate: datasource=docker depName=docker.io/library/rust
+ARG RUST_TAG=1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c426e0417d1fe3
+
+########## tools stage (not shipped): cmake, protoc and cargo-auditable, from their own source ##########
+# Vector's build runs two tools the Rust image does not have: protoc (prost-build
+# generates Vector's protobuf code) and cmake (rdkafka-sys builds librdkafka).
+# Upstream's release build downloads protoc and takes cmake from cross-rs'
+# image. Here both are built from the sources image.yaml pins
+# (build.extraSources), with nothing but the Rust image's C and C++ compiler,
+# and so is cargo-auditable, with the crates Hermeto prefetched from its
+# Cargo.lock (ADR-003 decision 13). None of them is shipped.
+FROM docker.io/library/rust:${RUST_TAG} AS tools
+ARG CMAKE_VERSION=3.31.12
+ARG PROTOC_VERSION=21.12
+ARG CARGO_AUDITABLE_VERSION=0.7.8
+COPY src/_sources/cmake/ /tools-src/cmake/
+COPY src/_sources/protobuf/ /tools-src/protobuf/
+COPY src/_sources/cargo-auditable/ /tools-src/cargo-auditable/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+WORKDIR /tools-src/cargo-auditable
+RUN . /tmp/hermeto.env && \
+    grep -qx "version = \"${CARGO_AUDITABLE_VERSION}\"" cargo-auditable/Cargo.toml && \
+    cargo build --release --locked --offline -p cargo-auditable && \
+    install -D -m 0755 target/release/cargo-auditable /opt/tools/bin/cargo-auditable && \
+    rm -rf target
+# CMake's bootstrap builds it with its own bundled libraries; then that cmake
+# builds protoc, without its tests (they need a submodule) and without zlib,
+# as upstream's protoc release binaries are built.
+WORKDIR /tools-src/cmake
+RUN ./bootstrap --parallel="$(nproc)" --prefix=/opt/tools -- \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_USE_OPENSSL=OFF -DBUILD_TESTING=OFF && \
+    make -j"$(nproc)" && make install && \
+    /opt/tools/bin/cmake --version | grep -qx "cmake version ${CMAKE_VERSION}" && \
+    /opt/tools/bin/cmake -S /tools-src/protobuf -B /tmp/protobuf-build \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/tools \
+      -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_WITH_ZLIB=OFF -Dprotobuf_BUILD_SHARED_LIBS=OFF && \
+    /opt/tools/bin/cmake --build /tmp/protobuf-build --target protoc --parallel "$(nproc)" && \
+    install -m 0755 /tmp/protobuf-build/protoc /opt/tools/bin/protoc && \
+    mkdir -p /opt/tools/include && cp -R /tools-src/protobuf/src/google /opt/tools/include/ && \
+    find /opt/tools/include/google -type f ! -name '*.proto' -delete && \
+    /opt/tools/bin/protoc --version | grep -qx "libprotoc 3.${PROTOC_VERSION}" && \
+    rm -rf /tmp/protobuf-build
+
+########## build stage (not shipped) ##########
+FROM docker.io/library/rust:${RUST_TAG} AS build
+# renovate: datasource=github-tags depName=vectordotdev/vector
+ARG UPSTREAM_VERSION=v0.63.0
+ARG UPSTREAM_COMMIT=62db166791160b8fc567e127fc2bd4de55cfe665
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+WORKDIR /src
+ENV PATH=/opt/tools/bin:${PATH} \
+    PROTOC=/opt/tools/bin/protoc \
+    PROTOC_INCLUDE=/opt/tools/include
+# No network here: crates come from the Hermeto cache, named by the
+# .cargo/config.toml Hermeto put into the source.
+#
+# As upstream's release build for x86_64 Linux (its Makefile,
+# target/%/vector): the target's own feature set, upstream's release profile
+# (fat LTO, one codegen unit), CFLAGS="-g0 -O3". Nothing added, nothing cut,
+# except that cargo-auditable records the crates compiled in, in the binary
+# (a section of its own; the code is the same).
+#
+# The binary must run on UBI 9 (ADR-003 decision 9): no glibc symbol newer
+# than 2.34, and no shared library beyond what UBI minimal has: the C library
+# with its loader, the maths library, libresolv, libgcc_s, and zlib (librdkafka
+# links it dynamically, as in upstream's own image). libresolv.so.2 is part of
+# glibc: the pinned UBI 9 minimal base has /usr/lib64/libresolv.so.2 from
+# glibc-2.34-290.el9_9 (checked 2026-12-04). The runtime stage then runs it.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN . /tmp/hermeto.env && \
+    grep -qx "version = \"${UPSTREAM_VERSION#v}\"" Cargo.toml && \
+    CFLAGS="-g0 -O3" cargo auditable build --release --locked --offline \
+      --target x86_64-unknown-linux-gnu \
+      --no-default-features --features target-x86_64-unknown-linux-gnu && \
+    bin=target/x86_64-unknown-linux-gnu/release/vector && \
+    newest=$(objdump -T "${bin}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1) && \
+    echo "newest glibc symbol version needed: ${newest}" && \
+    [ "$(printf '%s\n' GLIBC_2.34 "${newest}" | sort -V | tail -n 1)" = "GLIBC_2.34" ] && \
+    needed=$(objdump -p "${bin}" | awk '$1 == "NEEDED" { print $2 }' | sort | tr '\n' ' ') && \
+    echo "shared libraries needed: ${needed}" && \
+    for lib in ${needed}; do \
+      case "${lib}" in ld-linux-x86-64.so.2 | libc.so.6 | libm.so.6 | libresolv.so.2 | libgcc_s.so.1 | libz.so.1) ;; \
+        *) echo "needs ${lib}, which UBI minimal may not have" >&2; exit 1 ;; esac; \
+    done && \
+    mkdir -p /out/data && cp "${bin}" /out/vector
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=vectordotdev/vector
+ARG UPSTREAM_VERSION=v0.63.0
+ARG UPSTREAM_COMMIT=62db166791160b8fc567e127fc2bd4de55cfe665
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. Without them the image would inherit UBI's build date, commit,
+# URL and tags.
+LABEL name="stakater/vector" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Vector, the observability data pipeline, rebuilt from source on Red Hat UBI" \
+      description="Vector collects, transforms and routes logs and metrics. Built here with the feature set upstream releases for x86_64 Linux. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of Vector" \
+      io.k8s.description="Vector collects, transforms and routes logs and metrics. Built here with the feature set upstream releases for x86_64 Linux. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="vector,logging,observability,pipeline,audit" \
+      org.opencontainers.image.title="Stakater build of Vector" \
+      org.opencontainers.image.description="Vector collects, transforms and routes logs and metrics. Built here with the feature set upstream releases for x86_64 Linux. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/vector" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/vector" \
+      com.stakater.upstream.repo="https://github.com/vectordotdev/vector" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Red Hat certification: /licenses (HasLicense). Upstream's licence, its
+# NOTICE, the licence texts of its dependencies and their list.
+COPY --from=build /src/LICENSE /src/NOTICE /src/LICENSE-3rdparty.csv /licenses/
+COPY --from=build /src/licenses/ /licenses/third-party/
+
+# As upstream's package puts them (Cargo.toml, package.metadata.deb): the
+# binary, the default configuration, the examples and the licences under
+# /usr/share/vector, and the data directory.
+COPY --from=build --chown=1001:0 --chmod=0555 /out/vector /usr/bin/vector
+COPY --from=build /src/distribution/debian/vector.yaml /etc/vector/vector.yaml
+COPY --from=build /src/config/examples/ /etc/vector/examples/
+COPY --from=build /src/config/vector.yaml /usr/share/vector/examples/vector.yaml
+COPY --from=build /src/licenses/ /usr/share/vector/licenses/
+COPY --from=build /src/NOTICE /src/LICENSE-3rdparty.csv /usr/share/vector/
+# The CVE gate sees the crates through this file: upstream's Cargo.lock, as
+# committed at the pinned commit, which both scanners read as a Rust
+# lockfile (ADR-003 decision 13). It lists every locked crate, also those the
+# release features do not compile in.
+COPY --from=build /src/Cargo.lock /usr/share/vector/Cargo.lock
+
+# Vector's data directory (disk buffers, checkpoints). Writable by group 0,
+# so an arbitrary UID can use it; a real deployment mounts a volume here.
+COPY --from=build --chown=1001:0 --chmod=0775 /out/data/ /var/lib/vector/
+
+# Decision 9's second half: the binary starts on this base, as upstream's own
+# Dockerfile checks (no network needed).
+RUN ["/usr/bin/vector", "--version"]
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+USER 1001
+
+# As upstream's image.
+ENTRYPOINT ["/usr/bin/vector"]
