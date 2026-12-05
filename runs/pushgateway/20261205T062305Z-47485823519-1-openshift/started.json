@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796451785,
+  "image": "pushgateway",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/pushgateway@sha256:3391f26eea6f861584548110b836e872d31cac76a4c1f068bd73053ef8eadaa6",
+  "tag": "v1.11.4-2",
+  "commit": "0bef34a42786d13221719a184f3ae3606e2e936c",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47485823519"
+}
