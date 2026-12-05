@@ -55,13 +55,14 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 33 of 35 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 34 of 36 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
 | Image | Upstream | Builds and passes checks | Staging (GHCR) | Red Hat (certified) |
 |---|---|---|---|---|
 | `openbao` | openbao/openbao (server and command line; **no web UI**) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/openbao`, public by declaration; nothing published yet | No component yet |
+| `openbao-plugin-kms-aws` | openbao/openbao-plugins, `kms/aws` (MPL-2.0): OpenBao 2.7's AWS KMS seal plugin, for an init container to copy into OpenBao's plugin directory (SA-9920) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/openbao-plugin-kms-aws`, public by declaration; nothing published yet | No component yet |
 | `netbird-signal` | netbirdio/netbird, signal server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-signal`, public by declaration; nothing published yet | No component yet |
 | `netbird-relay` | netbirdio/netbird, relay server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-relay`, public by declaration; nothing published yet | No component yet |
 | `netbird-management` | netbirdio/netbird, management server (AGPL-3.0; built with cgo) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-management`, public by declaration; nothing published yet | No component yet |
