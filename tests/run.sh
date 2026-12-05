@@ -2946,6 +2946,95 @@ add_twice() {
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
 
+# SA-9930: a publish adds its digests to ONE rolling pull request, on
+# auto/approved, never one per run; parallel runs never lose a digest. A bare
+# repository plays GitHub's, a stub gh its pull requests (AR_PRS).
+AR="$TMP/approved-pr"
+mkdir -p "$AR/bin" "$AR/one" "$AR/two" "$AR/none"
+cat >"$AR/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$AR_LOG"
+case "$1 $2" in
+  "pr list") echo "${AR_PRS:-[]}" ;;
+  "pr create") echo "https://github.example/pull/9" ;;
+esac
+STUB
+chmod +x "$AR/bin/gh"
+D1="sha256:6666666666666666666666666666666666666666666666666666666666666666"
+D2="sha256:7777777777777777777777777777777777777777777777777777777777777777"
+echo "pushgateway $D1 v1.11.4-3" >"$AR/one/pushgateway"
+echo "opencost $D2 v1.121.5-12" >"$AR/two/opencost"
+# ar_remote <case>: a bare remote whose main holds the good list
+ar_remote() {
+  local r="$AR/$1.git" w="$AR/$1.seed"
+  git init -q --bare "$r"
+  git init -q -b main "$w" && mkdir -p "$w/approved" && cp "$APL" "$w/approved/images.yaml"
+  git -C "$w" add . && git -C "$w" -c user.name=t -c user.email=t@example.com commit -q -m seed
+  git -C "$w" push -q "$r" main
+  echo "$r"
+}
+# ar_run <remote> <published-dir> [pull requests as JSON]
+ar_run() {
+  AR_LOG="$AR/log" AR_PRS="${3:-[]}" REMOTE_URL="$1" APPROVED_RETRY_SECONDS=0 PATH="$AR/bin:$PATH" \
+    scripts/approved-pr.sh "$2"
+}
+ar_has() { git --git-dir="$1" show auto/approved:approved/images.yaml | grep -qF "$2"; }
+ar_tip() { git --git-dir="$1" rev-parse auto/approved; }
+
+ar_first() {
+  local r
+  r=$(ar_remote first) && rm -f "$AR/log"
+  ar_run "$r" "$AR/one" >/dev/null || return 1
+  ar_has "$r" "$D1" && [ "$(git --git-dir="$r" rev-parse auto/approved~1)" = "$(git --git-dir="$r" rev-parse main)" ] &&
+    grep -q '^pr create --head auto/approved --base main' "$AR/log" &&
+    grep -q '^workflow run verify --ref auto/approved$' "$AR/log"
+}
+expect_pass "approved-pr: the first publish branches auto/approved from main, opens the pull request and starts verify" ar_first
+ar_open() {
+  local r tip
+  r=$(ar_remote open)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") && rm -f "$AR/log" || return 1
+  ar_run "$r" "$AR/two" "[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$tip\"}]" >/dev/null || return 1
+  ar_has "$r" "$D1" && ar_has "$r" "$D2" && [ "$(git --git-dir="$r" rev-parse auto/approved~1)" = "$tip" ] &&
+    grep -q '^pr comment 7 ' "$AR/log" && ! grep -q '^pr create' "$AR/log"
+}
+expect_pass "approved-pr: while its pull request is open, the next publish adds on top and comments, and opens none" ar_open
+ar_stale() {
+  local r tip
+  r=$(ar_remote stale)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") && rm -f "$AR/log" || return 1
+  ar_run "$r" "$AR/two" "[{\"number\":5,\"state\":\"MERGED\",\"headRefOid\":\"$tip\"}]" >/dev/null || return 1
+  ar_has "$r" "$D2" && ! ar_has "$r" "$D1" && grep -q '^pr create' "$AR/log"
+}
+expect_pass "approved-pr: a branch left by a merged pull request is replaced from main, and a new one opened" ar_stale
+ar_race() {
+  local r
+  r=$(ar_remote race)
+  ar_run "$r" "$AR/one" >/dev/null && ar_run "$r" "$AR/two" >/dev/null || return 1
+  ar_has "$r" "$D1" && ar_has "$r" "$D2"
+}
+expect_pass "approved-pr: a branch another run pushed, before its pull request exists, is built on, not replaced" ar_race
+ar_again() {
+  local r tip out
+  r=$(ar_remote again)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") || return 1
+  out=$(ar_run "$r" "$AR/one" "[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$tip\"}]") || return 1
+  grep -q "already has every digest" <<<"$out" && [ "$(ar_tip "$r")" = "$tip" ]
+}
+expect_pass "approved-pr: a digest already on the branch changes nothing" ar_again
+# Another run pushes between our fetch and our push: a pre-receive hook
+# refuses the first push, as a moved branch would.
+ar_refused() {
+  local r
+  r=$(ar_remote refused)
+  printf '#!/bin/sh\n[ -f "%s/refused-once" ] && exit 0\ntouch "%s/refused-once"; exit 1\n' "$AR" "$AR" >"$r/hooks/pre-receive"
+  chmod +x "$r/hooks/pre-receive"
+  ar_run "$r" "$AR/one" >/dev/null 2>&1 && ar_has "$r" "$D1" && [ -f "$AR/refused-once" ]
+}
+expect_pass "approved-pr: a refused push is fetched and retried, and no digest is lost" ar_refused
+expect_pass "approved-pr: a run that published nothing does nothing" \
+  bash -c "AR_LOG='$AR/none.log' PATH='$AR/bin:$PATH' REMOTE_URL='$AR/nowhere.git' scripts/approved-pr.sh '$AR/none' | grep -q 'nothing was published' && [ ! -f '$AR/none.log' ]"
+
 # ------------------------------------------------------ functional-lib.sh
 # client_pod waits until a client of the same name from an earlier run is gone
 # before making its own: applying over a terminating pod changes nothing, and
