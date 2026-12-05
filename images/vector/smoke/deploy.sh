@@ -39,8 +39,10 @@ KEY=vector-smoke
 SECRET=vector-smoke-not-a-secret
 
 pod_spec_base() { # the restricted pod security context, as JSON
-  jq -n --arg uid "$uid" '{ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-    + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)'
+  # fsGroup 0 only with a fixed UID (kind): restricted-v2 on OpenShift refuses
+  # it, and gives the pod an fsGroup from the range of the namespace itself.
+  jq -n --arg uid "$uid" '{ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+    + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), fsGroup: 0 } end)'
 }
 SC='{ "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": { "drop": ["ALL"] } }'
 
