@@ -2533,12 +2533,20 @@ cat >"$SG/bin/docker" <<'STUB'
 printf '%s\n' "$*" >>"$SG_LOG"
 ev=""
 for a in "$@"; do case "$a" in *:/ev) ev=${a%:/ev} ;; esac; done
+pick() { # <scanner> <status...>: the status for this call of the scanner
+  local n
+  n=$(grep -c "$1" "$SG_LOG")
+  shift
+  while [ "$n" -gt 1 ] && [ $# -gt 1 ]; do shift; n=$((n - 1)); done
+  echo "$1"
+}
 case " $* " in
   *mikefarah/yq*) exec "$REAL_ENGINE" "$@" ;; # check-vex.sh reads image.yaml with the real yq
   *" save "*) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && : >"$2"; shift; done ;;
   *"spdx-json="*) echo '{"spdxVersion":"SPDX-2.3"}' >"$ev/sbom.image.spdx.json" ;;
-  *trivy*) echo "trivy report"; exit "${STUB_TRIVY_RC:-0}" ;;
-  *grype*) echo "grype report"; exit "${STUB_GRYPE_RC:-0}" ;;
+  # STUB_*_RC: one exit status per call, the last one repeats ("1 0": fails once)
+  *trivy*) echo "trivy report"; exit "$(pick trivy ${STUB_TRIVY_RC:-0})" ;;
+  *grype*) echo "grype report"; exit "$(pick grype ${STUB_GRYPE_RC:-0})" ;;
 esac
 STUB
 chmod +x "$SG/bin/docker"
@@ -2546,15 +2554,29 @@ cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$SG/img/"
 gate() { # <trivy rc> <grype rc> [image dir]
   local ctx="$SG/ctx"
   rm -rf "$ctx" "$SG/log" && mkdir -p "$ctx/hermeto-output" && echo '{}' >"$ctx/hermeto-output/bom.json"
-  SG_LOG="$SG/log" STUB_TRIVY_RC="$1" STUB_GRYPE_RC="$2" REAL_ENGINE="$(command -v docker)" ENGINE=docker PATH="$SG/bin:$PATH" \
+  SG_LOG="$SG/log" STUB_TRIVY_RC="$1" STUB_GRYPE_RC="$2" SCAN_RETRY_SECONDS=0 REAL_ENGINE="$(command -v docker)" ENGINE=docker PATH="$SG/bin:$PATH" \
     scripts/scan-image.sh registry.example/img:build "${3:-$SG/img}" "$ctx"
 }
 expect_pass "scan-image: passes when neither scanner finds a fixable critical or high" gate 0 0
 expect_pass "scan-image: both scanners are run" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; grep -q trivy '$SG/log' && grep -q grype '$SG/log'"
-expect_fail "scan-image: fails when trivy finds one, though grype is clean" "trivy" gate 1 0
+expect_fail "scan-image: fails when trivy finds one, though grype is clean" "fixable CRITICAL or HIGH vulnerabilities found by trivy" gate 2 0
 expect_fail "scan-image: fails when grype finds one, though trivy is clean" "grype" gate 0 2
 expect_pass "scan-image: grype still runs after trivy has failed, so one run shows everything" \
-  bash -c "$(declare -f gate); SG='$SG'; gate 1 0 >/dev/null 2>&1; grep -q grype '$SG/log'"
+  bash -c "$(declare -f gate); SG='$SG'; gate 2 0 >/dev/null 2>&1; grep -q grype '$SG/log'"
+# SA-9931: a scanner that could not run (its database download failed, exit
+# status other than 0 or 2) is retried, and reported apart from findings.
+expect_pass "scan-image: trivy reports findings with exit status 2, the same as grype, so an error is told apart" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; grep trivy '$SG/log' | grep -q -- '--exit-code 2'"
+expect_pass "scan-image: a scanner that could not run once is retried, and the gate passes" \
+  bash -c "$(declare -f gate); SG='$SG'; gate '1 0' '1 1 0' >/dev/null 2>&1 && [ \$(grep -c trivy '$SG/log') = 2 ] && [ \$(grep -c grype '$SG/log') = 3 ]"
+expect_fail "scan-image: a scanner that never runs fails the gate as could not run, not as findings" \
+  "trivy could not run" gate 1 0
+expect_pass "scan-image: a scanner that never runs is tried three times, then given up" \
+  bash -c "$(declare -f gate); SG='$SG'; ! gate 1 0 >/dev/null 2>&1 && [ \$(grep -c trivy '$SG/log') = 3 ]"
+expect_pass "scan-image: findings are not retried" \
+  bash -c "$(declare -f gate); SG='$SG'; ! gate 2 0 >/dev/null 2>&1 && [ \$(grep -c trivy '$SG/log') = 1 ]"
+expect_pass "scan-image: one scanner could not run, the other found something: both are said" \
+  bash -c "$(declare -f gate); SG='$SG'; out=\$(gate 125 2 2>&1); echo \"\$out\" | grep -q 'trivy could not run' && echo \"\$out\" | grep -q 'found by grype' && ! echo \"\$out\" | grep -q 'found by trivy'"
 expect_pass "scan-image: both reports are kept as evidence" \
   bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; [ -s '$SG/ctx/evidence/trivy.txt' ] && [ -s '$SG/ctx/evidence/grype.txt' ]"
 expect_pass "scan-image: grype looks only at fixable findings, and fails from high upwards" \
