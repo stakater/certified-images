@@ -237,6 +237,12 @@ images:
     dmap:
       "sha256:3ed3ef4858890ca71d0468875080335687e470e7149234fe1c491c8a34ca3a60": ["kms-aws-v0.1.1-1"]
       "sha256:99d300939e520dae3f744446aedc25029a8ef432c76d0bb3297aac2becffa5ea": ["kms-aws-v0.1.1-2"]
+  - name: netbird-dashboard
+    purpose: "NetBird dashboard rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird-dashboard
+    dmap:
+      "sha256:9025d39c0d66c5f051614f29ee4533e512e00d392cb34849a84734a094bc9d5d": ["v2.100.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
