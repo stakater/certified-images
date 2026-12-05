@@ -27,7 +27,7 @@
 # sonarqube job); create --dry-run=client -o yaml | apply; scale. JSON patch
 # is the approver's (above). Controls: the unlabelled ConfigMap gets no label
 # or annotation, a running pod with the same label is not deleted, a second
-# create fails with AlreadyExists, the dry run alone creates nothing, and
+# create fails: already exists, the dry run alone creates nothing, and
 # scale with a wrong --current-replicas is refused.
 # Every object it makes carries a suffix unique to this run, so it can run
 # again in the same namespace (scripts/smoke-test.sh does, T.2, SA-9845) and
@@ -139,7 +139,7 @@ fi'
 # The rest of what SCO's jobs and charts run, each with its control inside:
 # label and annotate by selector, then overwrite (refused without
 # --overwrite); delete completed pods by label and field selector; create from
-# flags and from stdin, then again (AlreadyExists); render with
+# flags and from stdin, then again (already exists); render with
 # create --dry-run=client (which creates nothing) and apply, twice; scale a
 # Deployment (refused when --current-replicas does not match).
 # shellcheck disable=SC2016 # expanded inside the job, not here
@@ -158,8 +158,8 @@ kubectl create configmap "flags-$RUN" --from-literal=by=flags >/dev/null
 printf "{\"apiVersion\":\"v1\",\"kind\":\"ConfigMap\",\"metadata\":{\"name\":\"stdin-$RUN\"},\"data\":{\"by\":\"stdin\"}}" | kubectl create -f - >/dev/null
 echo "created"
 if out=$(kubectl create configmap "flags-$RUN" --from-literal=by=again 2>&1); then echo "created twice"; exit 1; fi
-case $out in *AlreadyExists*) ;; *) echo "second create: $out"; exit 1 ;; esac
-echo "second create refused: AlreadyExists"
+case $out in *"\"flags-$RUN\" already exists"*) ;; *) echo "second create: $out"; exit 1 ;; esac
+echo "second create refused: already exists"
 kubectl create configmap "applied-$RUN" --from-literal=v=1 --dry-run=client -o yaml | grep "name: applied-$RUN" >/dev/null
 if kubectl get configmap "applied-$RUN" >/dev/null 2>&1; then echo "dry run created it"; exit 1; fi
 kubectl create configmap "applied-$RUN" --from-literal=v=1 --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -253,7 +253,7 @@ labels_and_notes() { # <configmap>: "<pool label>/<note annotation>" of this run
   assert_line annotated
   assert_line --partial "pod \"completed-$RUN\" deleted"
   assert_line created
-  assert_line "second create refused: AlreadyExists"
+  assert_line "second create refused: already exists"
   assert_line "applied twice"
   assert_line scaled
   run labels_and_notes "pending-$RUN"
