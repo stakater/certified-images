@@ -236,6 +236,7 @@ images:
     repository: ghcr.io/stakater/ubi/openbao-plugin-kms-aws
     dmap:
       "sha256:3ed3ef4858890ca71d0468875080335687e470e7149234fe1c491c8a34ca3a60": ["kms-aws-v0.1.1-1"]
+      "sha256:99d300939e520dae3f744446aedc25029a8ef432c76d0bb3297aac2becffa5ea": ["kms-aws-v0.1.1-2"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
