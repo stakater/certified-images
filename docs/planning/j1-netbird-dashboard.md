@@ -37,7 +37,7 @@ factory cannot build nginx (C) and the image needs a web server.
   `io.openshift.expose-services`, the s2i script URLs) are overridden.
 - ADR-010: a bats functional test with a control; the smoke test's mutation
   check must fail it with the UBI-minimal stand-in.
-- CLAUDE.md: no `staging.visibility: public`, no component ID.
+- CLAUDE.md: `staging.visibility: public` only by the owner's decision (given 2026-12-05); no component ID.
 
 ## Prior art
 
@@ -121,9 +121,8 @@ Not changing: any script or workflow, ADR-003, the Go template.
 
 ## Human steps and outward-facing actions
 
-- Review and merge (merging publishes to GHCR, private by default).
-- Decide whether the package is public (`staging.visibility`), as for the
-  other NetBird images.
+- Review and merge (merging publishes to GHCR, public: the owner decided on
+  2026-12-05 that this package is public, as for the NetBird servers).
 - Partner Connect component, export questionnaire, registry key in
   `RH_REGISTRY_KEYS`, only if this image is to be certified.
 - Offer nothing upstream: there is no deviation.
