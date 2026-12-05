@@ -187,6 +187,12 @@ images:
     repository: ghcr.io/stakater/ubi/kube-rbac-proxy
     dmap:
       "sha256:6926a92bc8ef8a52482177d9c30945261b7c8c13a483541b64f4380dd8219738": ["v0.23.1-1"]
+  - name: traefik
+    purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/traefik
+    dmap:
+      "sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4": ["v3.8.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
