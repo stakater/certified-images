@@ -57,7 +57,7 @@ setup_file() {
 }
 
 teardown_file() {
-  kubectl -n "$NS" delete job "no-permission-$RUN" "approver-$RUN" "ops-$RUN" "olm-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete job "no-permission-$RUN" "approver-$RUN" "ops-$RUN" "olm-$RUN" "cache-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete configmap "pending-$RUN" "done-$RUN" "unlabelled-$RUN" "plan-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete deployment "target-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete serviceaccount "nobody-$RUN" --ignore-not-found >/dev/null 2>&1 || true
@@ -109,16 +109,18 @@ else
   echo "may not read the ClusterVersion"
 fi'
 
-run_job() { # <name> <service account> [script]: run it; print "succeeded" or "failed"
-  jq -n --arg name "$1" --arg sa "$2" --arg image "$IMAGE" --arg script "${3:-$SCRIPT}" --arg label "$LABEL" --arg run "$RUN" '{
+run_job() { # <name> <service account> [script] [tmp]: run it; print "succeeded" or "failed"
+  # With "tmp", an emptyDir on /tmp, as a chart gives a job on a read-only root.
+  jq -n --arg name "$1" --arg sa "$2" --arg image "$IMAGE" --arg script "${3:-$SCRIPT}" --arg label "$LABEL" --arg run "$RUN" --arg tmp "${4:-}" '{
     apiVersion: "batch/v1", kind: "Job", metadata: { name: $name },
-    spec: { backoffLimit: 0, template: { spec: {
+    spec: { backoffLimit: 0, template: { spec: ({
       restartPolicy: "Never", serviceAccountName: $sa,
       securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
-      containers: [ { name: "job", image: $image, imagePullPolicy: "IfNotPresent",
+      containers: [ ({ name: "job", image: $image, imagePullPolicy: "IfNotPresent",
         command: [ "/bin/bash", "-c", $script ], env: [ { name: "LABEL", value: $label }, { name: "RUN", value: $run } ],
-        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ]
-    } } } }' | kubectl -n "$NS" apply -f - >/dev/null
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } }
+        + (if $tmp == "" then {} else { volumeMounts: [ { name: "tmp", mountPath: "/tmp" } ] } end)) ]
+    } + (if $tmp == "" then {} else { volumes: [ { name: "tmp", emptyDir: {} } ] } end)) } } }' | kubectl -n "$NS" apply -f - >/dev/null
   local deadline=$(($(date +%s) + TIMEOUT)) s f
   while :; do
     s=$(kubectl -n "$NS" get job "$1" -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
@@ -148,6 +150,20 @@ run_job() { # <name> <service account> [script]: run it; print "succeeded" or "f
   assert_equal "$(printf '%s\n' "$output" | grep -c '^approved ')" 1
   run approved "pending-$RUN"
   assert_output true
+}
+
+# SA-9927: HOME is /tmp, so on a read-only root with an emptyDir on /tmp (what
+# a chart mounts) kubectl keeps its discovery cache there, with no warning.
+@test "with an emptyDir on /tmp and a read-only root, kubectl writes its discovery cache under HOME" {
+  run run_job "cache-$RUN" kubectl 'kubectl get configmaps -o name >/dev/null 2>"$HOME/err" || exit 1
+[ ! -s "$HOME/err" ] || { cat "$HOME/err"; echo "kubectl wrote to stderr"; }
+echo "home $HOME"
+[ -d "$HOME/.kube/cache/discovery" ] && echo "discovery cache written"' tmp
+  assert_output succeeded
+  run kubectl -n "$NS" logs "job/cache-$RUN"
+  assert_line "home /tmp"
+  assert_line "discovery cache written"
+  refute_line "kubectl wrote to stderr"
 }
 
 @test "control: the ConfigMap without the label is left alone" {
