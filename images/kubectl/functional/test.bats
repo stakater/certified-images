@@ -245,12 +245,13 @@ labels_and_notes() { # <configmap>: "<pool label>/<note annotation>" of this run
 }
 
 @test "as SCO's jobs and charts use them: label, annotate, delete by selector, create, dry-run and apply, scale" {
-  run run_job "charts-$RUN" kubectl "$CHARTS"
-  assert_output succeeded
+  result=$(run_job "charts-$RUN" kubectl "$CHARTS")
   run kubectl -n "$NS" logs "job/charts-$RUN"
+  printf '%s\n' "$output" # the job's log, shown if a case fails
+  assert_equal "$result" succeeded
   assert_line labelled
   assert_line annotated
-  assert_line "pod \"completed-$RUN\" deleted"
+  assert_line --partial "pod \"completed-$RUN\" deleted"
   assert_line created
   assert_line "second create refused: AlreadyExists"
   assert_line "applied twice"
