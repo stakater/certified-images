@@ -189,6 +189,7 @@ amount of care makes them safe.
 | Every other image built here | Apache-2.0 | Admitted |
 | PostgreSQL | PostgreSQL License | Used from Red Hat, not built here |
 | OpenBao | MPL-2.0 | Approved by the owner on 2026-11-28 |
+| OpenBao's AWS KMS plugin (openbao/openbao-plugins, `kms/aws`) | MPL-2.0 | Same project and licence as OpenBao; added on the owner's decision on 2026-12-05. We change no upstream file |
 | provider-vault, provider-keycloak (Crossplane) | Apache-2.0, with MPL-2.0 Terraform libraries compiled in, unchanged | provider-vault approved by the owner on 2026-11-29 |
 | function-kcl and the KCL engine (kcl-lang/kcl) | Apache-2.0, both | Admitted. ⚠️ The engine's 500-odd Rust crates have their own licences, not checked |
 | NetBird client | BSD-3-Clause | Requested 2026-11-28. Passes; NetBird already publishes a certified client |

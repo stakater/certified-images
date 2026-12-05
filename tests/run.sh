@@ -1253,6 +1253,15 @@ expect_fail "workflows: a self-hosted job outside the cluster's concurrency grou
 sed -e 's/^  pull_request:$/  workflow_call:/' "$FIX/bad/workflows/self-hosted.yaml" >"$TMP/called-self-hosted.yaml"
 expect_fail "workflows: a called workflow's self-hosted job still needs the pull-request guard" "without refusing pull-request events" \
   self_hosted_rules "$TMP/called-self-hosted.yaml"
+# SA-9932: a site deploy on main is never cancelled by the next one. With
+# cancel-in-progress: true, merges in quick succession cancelled every deploy
+# and the site stayed stale. Only pull-request runs may cancel each other;
+# on main GitHub keeps the running deploy and the newest pending one.
+site_deploys_queue() {
+  grep -A6 '^concurrency:' .github/workflows/site.yaml |
+    grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}"
+}
+expect_pass "workflows: the site's deploys on main queue, only pull-request runs cancel each other" site_deploys_queue
 redhat_waits_for_openshift() {
   grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, openshift\]'
 }
@@ -2563,12 +2572,20 @@ cat >"$SG/bin/docker" <<'STUB'
 printf '%s\n' "$*" >>"$SG_LOG"
 ev=""
 for a in "$@"; do case "$a" in *:/ev) ev=${a%:/ev} ;; esac; done
+pick() { # <scanner> <status...>: the status for this call of the scanner
+  local n
+  n=$(grep -c "$1" "$SG_LOG")
+  shift
+  while [ "$n" -gt 1 ] && [ $# -gt 1 ]; do shift; n=$((n - 1)); done
+  echo "$1"
+}
 case " $* " in
   *mikefarah/yq*) exec "$REAL_ENGINE" "$@" ;; # check-vex.sh reads image.yaml with the real yq
   *" save "*) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && : >"$2"; shift; done ;;
   *"spdx-json="*) echo '{"spdxVersion":"SPDX-2.3"}' >"$ev/sbom.image.spdx.json" ;;
-  *trivy*) echo "trivy report"; exit "${STUB_TRIVY_RC:-0}" ;;
-  *grype*) echo "grype report"; exit "${STUB_GRYPE_RC:-0}" ;;
+  # STUB_*_RC: one exit status per call, the last one repeats ("1 0": fails once)
+  *trivy*) echo "trivy report"; exit "$(pick trivy ${STUB_TRIVY_RC:-0})" ;;
+  *grype*) echo "grype report"; exit "$(pick grype ${STUB_GRYPE_RC:-0})" ;;
 esac
 STUB
 chmod +x "$SG/bin/docker"
@@ -2576,15 +2593,29 @@ cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$SG/img/"
 gate() { # <trivy rc> <grype rc> [image dir]
   local ctx="$SG/ctx"
   rm -rf "$ctx" "$SG/log" && mkdir -p "$ctx/hermeto-output" && echo '{}' >"$ctx/hermeto-output/bom.json"
-  SG_LOG="$SG/log" STUB_TRIVY_RC="$1" STUB_GRYPE_RC="$2" REAL_ENGINE="$(command -v docker)" ENGINE=docker PATH="$SG/bin:$PATH" \
+  SG_LOG="$SG/log" STUB_TRIVY_RC="$1" STUB_GRYPE_RC="$2" SCAN_RETRY_SECONDS=0 REAL_ENGINE="$(command -v docker)" ENGINE=docker PATH="$SG/bin:$PATH" \
     scripts/scan-image.sh registry.example/img:build "${3:-$SG/img}" "$ctx"
 }
 expect_pass "scan-image: passes when neither scanner finds a fixable critical or high" gate 0 0
 expect_pass "scan-image: both scanners are run" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; grep -q trivy '$SG/log' && grep -q grype '$SG/log'"
-expect_fail "scan-image: fails when trivy finds one, though grype is clean" "trivy" gate 1 0
+expect_fail "scan-image: fails when trivy finds one, though grype is clean" "fixable CRITICAL or HIGH vulnerabilities found by trivy" gate 2 0
 expect_fail "scan-image: fails when grype finds one, though trivy is clean" "grype" gate 0 2
 expect_pass "scan-image: grype still runs after trivy has failed, so one run shows everything" \
-  bash -c "$(declare -f gate); SG='$SG'; gate 1 0 >/dev/null 2>&1; grep -q grype '$SG/log'"
+  bash -c "$(declare -f gate); SG='$SG'; gate 2 0 >/dev/null 2>&1; grep -q grype '$SG/log'"
+# SA-9931: a scanner that could not run (its database download failed, exit
+# status other than 0 or 2) is retried, and reported apart from findings.
+expect_pass "scan-image: trivy reports findings with exit status 2, the same as grype, so an error is told apart" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; grep trivy '$SG/log' | grep -q -- '--exit-code 2'"
+expect_pass "scan-image: a scanner that could not run once is retried, and the gate passes" \
+  bash -c "$(declare -f gate); SG='$SG'; gate '1 0' '1 1 0' >/dev/null 2>&1 && [ \$(grep -c trivy '$SG/log') = 2 ] && [ \$(grep -c grype '$SG/log') = 3 ]"
+expect_fail "scan-image: a scanner that never runs fails the gate as could not run, not as findings" \
+  "trivy could not run" gate 1 0
+expect_pass "scan-image: a scanner that never runs is tried three times, then given up" \
+  bash -c "$(declare -f gate); SG='$SG'; ! gate 1 0 >/dev/null 2>&1 && [ \$(grep -c trivy '$SG/log') = 3 ]"
+expect_pass "scan-image: findings are not retried" \
+  bash -c "$(declare -f gate); SG='$SG'; ! gate 2 0 >/dev/null 2>&1 && [ \$(grep -c trivy '$SG/log') = 1 ]"
+expect_pass "scan-image: one scanner could not run, the other found something: both are said" \
+  bash -c "$(declare -f gate); SG='$SG'; out=\$(gate 125 2 2>&1); echo \"\$out\" | grep -q 'trivy could not run' && echo \"\$out\" | grep -q 'found by grype' && ! echo \"\$out\" | grep -q 'found by trivy'"
 expect_pass "scan-image: both reports are kept as evidence" \
   bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; [ -s '$SG/ctx/evidence/trivy.txt' ] && [ -s '$SG/ctx/evidence/grype.txt' ]"
 expect_pass "scan-image: grype looks only at fixable findings, and fails from high upwards" \
@@ -2975,6 +3006,95 @@ add_twice() {
     [ "$(cat "$f")" = "$once" ]
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
+
+# SA-9930: a publish adds its digests to ONE rolling pull request, on
+# auto/approved, never one per run; parallel runs never lose a digest. A bare
+# repository plays GitHub's, a stub gh its pull requests (AR_PRS).
+AR="$TMP/approved-pr"
+mkdir -p "$AR/bin" "$AR/one" "$AR/two" "$AR/none"
+cat >"$AR/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$AR_LOG"
+case "$1 $2" in
+  "pr list") echo "${AR_PRS:-[]}" ;;
+  "pr create") echo "https://github.example/pull/9" ;;
+esac
+STUB
+chmod +x "$AR/bin/gh"
+D1="sha256:6666666666666666666666666666666666666666666666666666666666666666"
+D2="sha256:7777777777777777777777777777777777777777777777777777777777777777"
+echo "pushgateway $D1 v1.11.4-3" >"$AR/one/pushgateway"
+echo "opencost $D2 v1.121.5-12" >"$AR/two/opencost"
+# ar_remote <case>: a bare remote whose main holds the good list
+ar_remote() {
+  local r="$AR/$1.git" w="$AR/$1.seed"
+  git init -q --bare "$r"
+  git init -q -b main "$w" && mkdir -p "$w/approved" && cp "$APL" "$w/approved/images.yaml"
+  git -C "$w" add . && git -C "$w" -c user.name=t -c user.email=t@example.com commit -q -m seed
+  git -C "$w" push -q "$r" main
+  echo "$r"
+}
+# ar_run <remote> <published-dir> [pull requests as JSON]
+ar_run() {
+  AR_LOG="$AR/log" AR_PRS="${3:-[]}" REMOTE_URL="$1" APPROVED_RETRY_SECONDS=0 PATH="$AR/bin:$PATH" \
+    scripts/approved-pr.sh "$2"
+}
+ar_has() { git --git-dir="$1" show auto/approved:approved/images.yaml | grep -qF "$2"; }
+ar_tip() { git --git-dir="$1" rev-parse auto/approved; }
+
+ar_first() {
+  local r
+  r=$(ar_remote first) && rm -f "$AR/log"
+  ar_run "$r" "$AR/one" >/dev/null || return 1
+  ar_has "$r" "$D1" && [ "$(git --git-dir="$r" rev-parse auto/approved~1)" = "$(git --git-dir="$r" rev-parse main)" ] &&
+    grep -q '^pr create --head auto/approved --base main' "$AR/log" &&
+    grep -q '^workflow run verify --ref auto/approved$' "$AR/log"
+}
+expect_pass "approved-pr: the first publish branches auto/approved from main, opens the pull request and starts verify" ar_first
+ar_open() {
+  local r tip
+  r=$(ar_remote open)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") && rm -f "$AR/log" || return 1
+  ar_run "$r" "$AR/two" "[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$tip\"}]" >/dev/null || return 1
+  ar_has "$r" "$D1" && ar_has "$r" "$D2" && [ "$(git --git-dir="$r" rev-parse auto/approved~1)" = "$tip" ] &&
+    grep -q '^pr comment 7 ' "$AR/log" && ! grep -q '^pr create' "$AR/log"
+}
+expect_pass "approved-pr: while its pull request is open, the next publish adds on top and comments, and opens none" ar_open
+ar_stale() {
+  local r tip
+  r=$(ar_remote stale)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") && rm -f "$AR/log" || return 1
+  ar_run "$r" "$AR/two" "[{\"number\":5,\"state\":\"MERGED\",\"headRefOid\":\"$tip\"}]" >/dev/null || return 1
+  ar_has "$r" "$D2" && ! ar_has "$r" "$D1" && grep -q '^pr create' "$AR/log"
+}
+expect_pass "approved-pr: a branch left by a merged pull request is replaced from main, and a new one opened" ar_stale
+ar_race() {
+  local r
+  r=$(ar_remote race)
+  ar_run "$r" "$AR/one" >/dev/null && ar_run "$r" "$AR/two" >/dev/null || return 1
+  ar_has "$r" "$D1" && ar_has "$r" "$D2"
+}
+expect_pass "approved-pr: a branch another run pushed, before its pull request exists, is built on, not replaced" ar_race
+ar_again() {
+  local r tip out
+  r=$(ar_remote again)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") || return 1
+  out=$(ar_run "$r" "$AR/one" "[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$tip\"}]") || return 1
+  grep -q "already has every digest" <<<"$out" && [ "$(ar_tip "$r")" = "$tip" ]
+}
+expect_pass "approved-pr: a digest already on the branch changes nothing" ar_again
+# Another run pushes between our fetch and our push: a pre-receive hook
+# refuses the first push, as a moved branch would.
+ar_refused() {
+  local r
+  r=$(ar_remote refused)
+  printf '#!/bin/sh\n[ -f "%s/refused-once" ] && exit 0\ntouch "%s/refused-once"; exit 1\n' "$AR" "$AR" >"$r/hooks/pre-receive"
+  chmod +x "$r/hooks/pre-receive"
+  ar_run "$r" "$AR/one" >/dev/null 2>&1 && ar_has "$r" "$D1" && [ -f "$AR/refused-once" ]
+}
+expect_pass "approved-pr: a refused push is fetched and retried, and no digest is lost" ar_refused
+expect_pass "approved-pr: a run that published nothing does nothing" \
+  bash -c "AR_LOG='$AR/none.log' PATH='$AR/bin:$PATH' REMOTE_URL='$AR/nowhere.git' scripts/approved-pr.sh '$AR/none' | grep -q 'nothing was published' && [ ! -f '$AR/none.log' ]"
 
 # ------------------------------------------------------ functional-lib.sh
 # client_pod waits until a client of the same name from an earlier run is gone

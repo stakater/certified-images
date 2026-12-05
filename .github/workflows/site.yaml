@@ -43,7 +43,10 @@ permissions:
 
 concurrency:
   group: site-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a deploy is never cancelled: merges in quick succession cancelled
+  # every deploy and the site stayed stale (SA-9932). GitHub keeps the running
+  # deploy and only the newest pending one, so the last change still lands.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # bash, named explicitly, runs with pipefail. The default shell does not, and
 # then a failure on the left of a pipe is silently ignored.
