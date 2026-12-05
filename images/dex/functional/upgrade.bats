@@ -83,11 +83,12 @@ setup() {
 
 # deploy <image> <seconds>: Dex as the smoke test runs it (restricted pod
 # security, no route to the internet), on the etcd storage. Dex gives etcd 5s
-# at start, then exits for good (restartPolicy Never). So an init container in
-# Dex's own pod, under the same network policy, first waits until etcd answers
-# through its Service. A check from another pod is not enough: the client pod
-# reached etcd, and Dex, started seconds later in a pod under the no-internet
-# policy, still could not connect (#171; PRs #220 and #240, 2026-12-04).
+# at start, then exits. Its first connection can miss that window even after
+# etcd answers through its Service from Dex's own pod (the wait below, #171):
+# PR #179's run on 2026-12-04 passed the wait and Dex still timed out. So Dex
+# may restart (OnFailure), as any Deployment would restart it; the pod must
+# still become Ready within <seconds>. An image that does nothing exits 0 and
+# never becomes Ready, so the stand-in control still fails.
 deploy() {
   local init=${TEST_NO_INTERNET_INIT:-}
   jq -n --arg name "$NAME" --arg image "$1" --argjson pod "$POD_SECURITY" --argjson sc "$CONTAINER_SECURITY" \
@@ -96,7 +97,7 @@ deploy() {
     apiVersion: "v1", kind: "Pod",
     metadata: { name: $name, labels: { "app.kubernetes.io/name": $name, "stakater.com/no-internet": "true" } },
     spec: {
-      restartPolicy: "Never", automountServiceAccountToken: false, securityContext: $pod,
+      restartPolicy: "OnFailure", automountServiceAccountToken: false, securityContext: $pod,
       initContainers: ($init + [ {
         name: "wait-for-etcd", image: $ubi, securityContext: $sc,
         command: [ "sh", "-c", ("i=0; until curl -sf -m 3 -o /dev/null http://" + $name + "-etcd:2379/health"
