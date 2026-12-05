@@ -34,7 +34,7 @@ flowchart LR
 | Smoke | The image runs as a pod under **restricted** pod security, as an arbitrary UID in group 0 (as OpenShift runs it), with a read-only root filesystem and no capabilities, and **with no route to the internet**; it becomes Ready and answers; it stops within 15 seconds when deleted | `scripts/smoke-test.sh`, `smoke/deploy.sh` per image | Chainguard (restricted). No internet: ours, no vendor we read does it |
 | Functional | What the image is for: its main jobs, each checked, and a **control** that would pass if the image did nothing | `images/<name>/functional/test.sh` (required, rule 21) | Hummingbird `tests-*.yml`, Docker `tests/<name>/run.sh` |
 | Mutation | The functional test passes a second time on the image (it does not depend on a clean namespace), then **fails** when the image is replaced by one that does nothing | `scripts/smoke-test.sh` | Ours: mutation testing, and Kubernetes' rule that e2e tests are re-runnable |
-| Upgrade | The newest published release runs with its data on a persistent volume, then this build takes over the same volume: the data and the API still work. Upgrading to an image that does nothing must fail | `images/<name>/functional/upgrade.bats`, run by `scripts/smoke-test.sh` (etcd-wrapper, openbao, dex, prometheus, netbird-management) | OpenShift CI upgrade jobs |
+| Upgrade | The newest published release runs with its data on a persistent volume, then this build takes over the same volume: the data and the API still work. Upgrading to an image that does nothing must fail | `images/<name>/functional/upgrade.bats`, run by `scripts/smoke-test.sh` (etcd-wrapper, openbao, dex, prometheus, netbird-management, vector) | OpenShift CI upgrade jobs |
 | Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
 | Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
@@ -99,9 +99,10 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   leader, mutual TLS, snapshot and restore, authentication). Only
   Prometheus, Dex and NetBird management are shown to keep their data
   through a restart and a kill.
-- **Upgrades.** Five images have a release-to-release upgrade test
+- **Upgrades.** Six images have a release-to-release upgrade test
   (`functional/upgrade.bats`: etcd-wrapper, openbao, dex, prometheus, NetBird
-  management). Their previous releases are the same upstream version as the
+  management, vector). Vector's has not run yet: it has no published release
+  to start from, so its first run is the release after the first. Their previous releases are the same upstream version as the
   new build so far, so an upgrade across upstream versions is first proven at
   the next version bump. Product upgrades: CloudNativePG and NetBird, in
   `tests/e2e`.

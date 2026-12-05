@@ -364,5 +364,21 @@ done <<EOF2
 $(printf '%s' "$JSON" | jq -c '(.deviations // [])[]')
 EOF2
 
+# rule 25: a Rust image shows the CVE gate its crates (story L.1, ADR-003
+# decision 13). An image is a Rust image when its main source (path ".") is
+# prefetched with cargo; Rust in a second source only (function-kcl) is not.
+# The scanners find no crate in a Rust binary by themselves: grype reads only
+# the list cargo-auditable records in the binary, and trivy reads that and a
+# Cargo.lock shipped in the image. So both are required.
+if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "cargo" and ((.path // ".") | ltrimstr("./") | . == "." or . == ""))] | length > 0' >/dev/null 2>&1; then
+  grep -Eq '(^|[[:space:]])cargo[[:space:]]+auditable[[:space:]]+build([[:space:]]|$)' "$CF" ||
+    err 25 "a Rust image must build with 'cargo auditable build', so grype and trivy see the crates compiled in (ADR-003 decision 13)"
+  awk -v dest="/usr/share/$name/Cargo.lock" '
+    /^FROM[[:space:]]/ { found = 0 }
+    /^COPY[[:space:]]/ && $NF == dest { found = 1 }
+    END { exit found ? 0 : 1 }' "$CF" ||
+    err 25 "a Rust image must ship upstream's Cargo.lock in its final stage at /usr/share/$name/Cargo.lock, for trivy (ADR-003 decision 13)"
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

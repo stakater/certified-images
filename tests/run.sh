@@ -320,6 +320,29 @@ expect_fail "check-image: smoke.writable that is not a list fails rule 14" "rule
 dir=$(mutate container-with-package image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
 expect_fail "check-image: a container with a package block fails rule 19" "rule 19:.*kind: xpkg" scripts/check-image.sh "$dir"
 
+# rule 25 (story L.1, ADR-003 decision 13): Rust as an image's main language.
+# cargo is a main-language prefetch like gomod. The CVE gate sees no crate in a
+# Rust binary unless the image tells it: grype reads only what cargo-auditable
+# records in the binary, and trivy also reads a shipped Cargo.lock. So a Rust
+# image does both.
+rust() { # <case-name>: the good fixture turned into a good Rust image
+  local dir
+  dir=$(mutate "$1" image.yaml 's/"type": "gomod"/"type": "cargo"/')
+  printf 'RUN cargo auditable build --release --locked --offline\n' >>"$dir/Containerfile"
+  printf 'COPY --from=build /src/Cargo.lock /usr/share/image-good/Cargo.lock\n' >>"$dir/Containerfile"
+  echo "$dir"
+}
+dir=$(rust rust-good)
+expect_pass "check-image: a Rust image (cargo prefetch of the main source) with cargo-auditable and a shipped Cargo.lock passes" scripts/check-image.sh "$dir"
+dir=$(rust rust-no-lock) && sed -i.bak -e '/Cargo.lock/d' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: a Rust image that ships no Cargo.lock fails rule 25" "rule 25:.*Cargo.lock" scripts/check-image.sh "$dir"
+dir=$(rust rust-lock-elsewhere) && sed -i.bak -e 's#/usr/share/image-good/Cargo.lock#/Cargo.lock#' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: a Rust image that ships its Cargo.lock elsewhere fails rule 25" "rule 25:.*/usr/share/image-good/Cargo.lock" scripts/check-image.sh "$dir"
+dir=$(rust rust-not-auditable) && sed -i.bak -e 's/cargo auditable build/cargo build/' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: a Rust image built without cargo-auditable fails rule 25" "rule 25:.*cargo auditable" scripts/check-image.sh "$dir"
+dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
+expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
+
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
 PKG="$TMP/pkg" && mkdir -p "$PKG"
@@ -414,18 +437,31 @@ expect_fail "new-image: refuses an existing directory" "exists" new_image annota
 expect_fail "new-image: fails on an unknown tag" "not found" new_image ghost example/ghost v9.9.9
 expect_fail "new-image: missing arguments fail" "" new_image only-a-name
 expect_fail "new-image: refuses a name that is not a lowercase slug" "lowercase" new_image Bad_Name example/annotated v1.0.0
+# A Rust upstream (story L.1): the rust template, with cargo prefetches,
+# cargo-auditable as a pinned second source, and a shipped Cargo.lock.
+expect_pass "new-image: scaffolds a Rust upstream from the rust template" new_image rusty example/annotated v1.0.0 rust
+expect_pass "new-image: a Rust scaffold prefetches the main source with cargo" \
+  has images/rusty/image.yaml '"type": "cargo", "path": "."'
+expect_pass "new-image: a Rust scaffold builds with cargo-auditable" \
+  has images/rusty/Containerfile "cargo auditable build"
+expect_pass "new-image: the Rust scaffold's Containerfile passes hadolint" \
+  make -s lint-containerfiles CONTAINERFILES="tests/.tmp/sandbox/images/rusty/Containerfile"
+expect_fail "new-image: refuses a language it has no template for" "no template" new_image cobol example/annotated v1.0.0 cobol
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
 # check-image must flag exactly those four.
-scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh images/annotated 2>&1)
-scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
-if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 4" ]; then
-  ok "new-image: scaffold fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)"
-else
-  ko "new-image: scaffold fails only rules 4, 11, 14, 15, 21 and 22" "got: '$scaffold_rules'
+# The Rust scaffold the same: it must already meet rule 25.
+for scaffold in annotated rusty; do
+  scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh "images/$scaffold" 2>&1)
+  scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
+  if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 4" ]; then
+    ok "new-image: scaffold ($scaffold) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)"
+  else
+    ko "new-image: scaffold ($scaffold) fails only rules 4, 11, 14, 15, 21 and 22" "got: '$scaffold_rules'
 $scaffold_out"
-fi
+  fi
+done
 
 # -------------------------------------------------------- fetch-source.sh
 # A throwaway local repository plays the upstream, so no network is needed.

@@ -1,0 +1,64 @@
+diff --git a/hermeto/core/package_managers/cargo/resolver.py b/hermeto/core/package_managers/cargo/resolver.py
+index 0b29ded..5e31798 100644
+--- a/hermeto/core/package_managers/cargo/resolver.py
++++ b/hermeto/core/package_managers/cargo/resolver.py
+@@ -134,9 +134,10 @@ def _resolve_main_package(package_dir: RootedPath) -> tuple[str, str | None]:
+     name = package_info.get("name", package_dir.stem)
+     version = package_info.get("version", None)
+ 
+-    # check for a workspace package version
++    # check for a workspace package version: the package has none of its own, or
++    # inherits it with `version.workspace = true`
+     # https://doc.rust-lang.org/cargo/reference/workspaces.html#the-package-table
+-    if version is None:
++    if version is None or isinstance(version, dict):
+         version = workspace_info.get("package", {}).get("version")
+ 
+     return name, version
+diff --git a/tests/unit/package_managers/cargo/test_resolver.py b/tests/unit/package_managers/cargo/test_resolver.py
+index eb692e4..02246d5 100644
+--- a/tests/unit/package_managers/cargo/test_resolver.py
++++ b/tests/unit/package_managers/cargo/test_resolver.py
+@@ -58,6 +58,42 @@ def write_cargo_lock(rooted_path: RootedPath, content: str) -> None:
+             None,
+             id="virtual_workspace_without_version",
+         ),
++        pytest.param(
++            """
++            [package]
++            name = "my-project"
++            version.workspace = true
++
++            [workspace.package]
++            version = "1.2.3"
++            """,
++            "my-project",
++            "1.2.3",
++            id="package_inherits_workspace_version",
++        ),
++        pytest.param(
++            """
++            [package]
++            name = "my-project"
++            version = { workspace = true }
++
++            [workspace.package]
++            version = "1.2.3"
++            """,
++            "my-project",
++            "1.2.3",
++            id="package_inherits_workspace_version_inline_table",
++        ),
++        pytest.param(
++            """
++            [package]
++            name = "my-project"
++            version.workspace = true
++            """,
++            "my-project",
++            None,
++            id="package_inherits_version_from_a_workspace_elsewhere",
++        ),
+     ],
+ )
+ def test_resolve_main_package(
