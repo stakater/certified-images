@@ -1223,6 +1223,15 @@ expect_fail "workflows: a self-hosted job outside the cluster's concurrency grou
 sed -e 's/^  pull_request:$/  workflow_call:/' "$FIX/bad/workflows/self-hosted.yaml" >"$TMP/called-self-hosted.yaml"
 expect_fail "workflows: a called workflow's self-hosted job still needs the pull-request guard" "without refusing pull-request events" \
   self_hosted_rules "$TMP/called-self-hosted.yaml"
+# SA-9932: a site deploy on main is never cancelled by the next one. With
+# cancel-in-progress: true, merges in quick succession cancelled every deploy
+# and the site stayed stale. Only pull-request runs may cancel each other;
+# on main GitHub keeps the running deploy and the newest pending one.
+site_deploys_queue() {
+  grep -A6 '^concurrency:' .github/workflows/site.yaml |
+    grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}"
+}
+expect_pass "workflows: the site's deploys on main queue, only pull-request runs cancel each other" site_deploys_queue
 redhat_waits_for_openshift() {
   grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, openshift\]'
 }
