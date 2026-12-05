@@ -409,6 +409,24 @@ rest, not pulled from upstream.*
   both scanners and preflight, and replaces upstream's sidecar in the
   plugin's functional test; the fixture pin is removed.
 
+**Story J.1 — a JavaScript-only image: NetBird's dashboard** 👍 *(approved 2026-12-04 by the owner, who asked for the build; planning: [j1-netbird-dashboard](planning/j1-netbird-dashboard.md); decision: ADR-004 rev 3; tracking: issue #123)*
+*As SCO, which deploys NetBird, I want NetBird's web dashboard rebuilt from
+source here and served by Red Hat's nginx, so that the last NetBird image SCO
+pulls from upstream (`docker.io/netbirdio/dashboard`) is gated and patched like
+the servers.*
+- **New here:** the first image with no Go at all. The program is a Next.js
+  app built to static files with npm (Hermeto's `npm` fetcher, ADR-003
+  decisions 2 and 8), served by an nginx the factory cannot build (C), so the
+  runtime base is Red Hat's `ubi9/nginx-126` instead of `ubi-minimal`
+  (ADR-004 rev 3).
+- **Done:** `images/netbird-dashboard` builds with the network off in CI,
+  passes both scanners and the preflight dry run, runs as an arbitrary UID
+  with a read-only root filesystem (one writable volume at `/tmp`), and its
+  functional test shows it serves the dashboard with the configuration given
+  in its environment, and not another.
+- **Not done here:** SCO's chart switching to it (SCO's repository), and
+  running NetBird headless, without the dashboard (SCO's later plan).
+
 **Story P.3 — MTO installs OpenCost from a mirror** 📝
 *As a customer with an air-gapped cluster, I want MTO to deploy OpenCost from my
 mirror, so that showback works without internet access.*
