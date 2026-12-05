@@ -199,6 +199,12 @@ images:
     repository: ghcr.io/stakater/ubi/stunnerd
     dmap:
       "sha256:64912ab285267b1b6b50f06a696b044c6f0de2dae6f753eb8647265daef67e24": ["v2.0.2-1"]
+  - name: traefik
+    purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/traefik
+    dmap:
+      "sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4": ["v3.8.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

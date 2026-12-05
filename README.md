@@ -42,12 +42,13 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | Pinned source → Hermeto prefetch → offline build | Runs on every PR |
 | Start-up test, SBOMs, CVE gate, preflight dry run | Runs on every PR |
 | **Smoke test as a pod** on a local cluster under restricted pod security | Runs on every PR. An approximation of OpenShift, **not OpenShift** |
-| Smoke test on a real OpenShift cluster (level 2), gating promotion to Red Hat, and daily on every published release | The runner exists (inside a cluster dedicated to the factory's tests) and has passed level 2 by hand in one namespace. A fresh project per run, the leftover check and the daily re-test need the RBAC in `deploy/openshift-runner/`, **not yet applied** (story P.2b, level 2) |
+| Smoke test on a real OpenShift cluster (level 2), gating promotion to Red Hat, and daily on every published release | The runner exists, inside a cluster **shared** with other workloads and their secrets (ADR-007 rev 5), and has passed level 2 by hand in one namespace (dex, prometheus, netbird-management, 2026-12-04). A fresh project per run, the leftover check and the daily re-test need the RBAC in `deploy/openshift-runner/`; rev 5 narrows it, and the cluster's owners must re-apply it while the runner is idle. Fourteen images (Crossplane and its packages, the operators that install CRDs) cannot be tested on this cluster, and traefik is vanilla-only by design; all fifteen are tested on kind only (owner, 2026-12-04) (story P.2b, level 2) |
 | Release numbering, push, promotion by digest | Rehearsed on every PR against a throwaway local registry |
 | **Staging to GHCR**: push, cosign signature, SBOM attestations, provenance | Works. First run 2026-11-26. Provenance verified from outside CI with `gh attestation verify`; the `cosign verify` commands have not been run yet |
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
 | **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Publication waits on Red Hat's export approval, so a pull from Red Hat's address is **not yet seen** |
 | **Daily re-scan** of published images, one issue per image, automatic fix pull request | Built. The re-scan was run by hand against the three published images (no findings). The scheduled run, the issue and the automatic pull request have **not run yet** |
+| **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1`, pinned by digest in `tools.env`; every build prefetches with it |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
@@ -70,6 +71,7 @@ Images:
 | `provider-keycloak` | crossplane-contrib/provider-keycloak, a Crossplane provider (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-keycloak`, public by declaration; nothing published yet | No component yet |
 | `provider-helm` | crossplane-contrib/provider-helm, a Crossplane provider (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-helm`, public by declaration; nothing published yet | No component yet |
 | `provider-vault` | upbound/provider-vault, a Crossplane provider for Vault and OpenBao (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-vault`, public by declaration; nothing published yet | No component yet |
+| `vector` | vectordotdev/vector (Rust, MPL-2.0; upstream's x86_64 release features; story L.1) | ⚠️ Not built yet: the prefetch needs the factory's patched Hermeto (ADR-003 decision 12, pinned by #236; #179, `docs/planning/l1-rust-images-vector.md`) | `ghcr.io/stakater/ubi/vector`, public by declaration; nothing published yet | No component yet |
 | `function-kcl` | crossplane-contrib/function-kcl **and** kcl-lang/kcl: the function (Go) and its KCL engine (Rust), both built here (**Crossplane package**, `kind: xpkg`; story K.1) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-kcl`, public by declaration; nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
@@ -89,7 +91,7 @@ Images:
 | `kube-rbac-proxy` | kube-rbac-proxy/kube-rbac-proxy: the RBAC-checking HTTPS proxy SCO runs as the metrics sidecar of group-sync-operator (in place of Red Hat's, which needs a login) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/kube-rbac-proxy`, public by declaration; nothing published yet | No component yet |
 | `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
 | `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
-| `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
+| `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11). Needs the Gateway API v1.7.0 CRDs: OpenShift 4.21 serves v1.2.1 (⚠️ from release notes, not yet read from the cluster) and its Ingress Operator refuses changes, so its OpenShift run stops at deploy, naming what is missing (run 47387933236, issue #235) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
@@ -333,6 +335,7 @@ scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
 Makefile                        # make verify (checks on the repo), make image (build + check one image)
 tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
+tools/hermeto/                  # a patched Hermeto, while its fix waits upstream (ADR-003 decision 12, issue #221): Containerfile, patches, self-test
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)
 .github/workflows/images.yaml         # calls it on pull requests for the images the change can affect (pr-images.sh; read-only)
@@ -341,6 +344,7 @@ tests/                          # tests for the scripts and the checks
 .github/workflows/rescan.yaml         # daily: scan published images, keep an issue per image, open a fix pull request
 .github/workflows/pyxis-probe.yaml    # manual: what Red Hat's API returns for a component, names only
 .github/workflows/rh-submit.yaml      # manual, OUTWARD-FACING: submit a tag already on GHCR to Red Hat (setup B)
+.github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
 ```

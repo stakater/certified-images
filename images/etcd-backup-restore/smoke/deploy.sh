@@ -78,8 +78,10 @@ jq -n --arg name "$NAME" --arg etcd "$PEER" --arg br "$IMAGE" --arg uid "$uid" -
       restartPolicy: "Never", automountServiceAccountToken: false,
       hostname: ($name + "-0"), subdomain: ($name + "-peer"),
       hostAliases: [ { ip: "127.0.0.1", hostnames: [ ($name + "-local") ] } ],
-      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, fsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+        # fsGroup 0 only with a fixed UID (kind): restricted-v2 on OpenShift refuses
+        # it, and gives the pod an fsGroup from the range of the namespace itself.
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), fsGroup: 0 } end)),
       initContainers: $init,
       containers: [
         { name: "etcd", image: $etcd, imagePullPolicy: "IfNotPresent",

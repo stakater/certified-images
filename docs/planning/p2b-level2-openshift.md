@@ -62,7 +62,7 @@ to GHCR, and promotion to Red Hat does not run unless it passes.
 
 | Object | Where | What |
 |---|---|---|
-| ServiceAccount `certified-images-runner` | the runner's namespace | the runner pod's identity, used by nothing else |
+| ServiceAccount `hardened-images-runner` | `stakater-actions-runner-controller` (the runner's namespace, confirmed 2026-12-04) | the runner pod's identity, used by nothing else |
 | Whatever the runner pod itself needs to run | the runner's namespace | decided by the cluster's owners |
 | Namespace `certified-images-smoke` | cluster | labels `pod-security.kubernetes.io/enforce: restricted`, `enforce-version: latest`, `security.openshift.io/scc.podSecurityLabelSync: "false"` |
 | RoleBinding → ClusterRole `admin` | `certified-images-smoke` | everything the test does happens here |
@@ -272,6 +272,14 @@ Reloader in the fixed namespace under restricted-v2. The owner then decided:
     under test made, not only what carries the label;
   - an identity that can create no cluster-scoped object (the fixed-namespace
     mode with namespace-only rights) cannot leave one, and says so;
+  - the runner's own RBAC is never labelled, counted or swept: every
+    ClusterRoleBinding whose subjects include the runner (`kubectl auth
+    whoami`) and the ClusterRoles they reference (`runner_protected`,
+    `scripts/lib.sh`), read again at each listing. On 2026-12-04 the owner
+    applied the runner's RBAC during a run; that run labelled it and the next
+    run's sweep deleted the runner's ClusterRole. A run or sweep that cannot
+    tell who it is fails. OpenShift's mirror kinds (`*.authorization.openshift.io`,
+    `projects`) are not listed;
   - on kind (`smoke-kind.sh`) the same listing runs with `SMOKE_LEFTOVERS=report`:
     the cluster is deleted next, so a leftover is a `note -` line that shows
     what would fail on OpenShift.
@@ -315,6 +323,95 @@ the Crossplane chart's fixed UID 65532; and the RBAC cases above. Each is the
 image's own change. `client_pod` (scripts/functional-lib.sh) no longer forces
 UID 1001 when the cluster assigns one.
 
+**Crossplane and its packages (group D), after run 47338284494.** All eight
+failed at `helm is required`: the runner had no helm (now pinned as
+`HELM_IMAGE`, #229). Fixed since, from reading: the chart's UID/GID 65532 (helm merged it into our securityContext; null removes
+it when the cluster assigns the UID), a digest reference refused by
+`images/crossplane/smoke/deploy.sh`, and a cleanup that uninstalled Crossplane
+before its packages' finalizers were released and left its CRDs and webhook
+configuration (`crossplane_claim` / `crossplane_remove`, `scripts/lib.sh`).
+⚠️ Still not run on OpenShift. **They cannot pass under this RBAC by
+design**: installing Crossplane creates aggregated ClusterRoles (Kubernetes
+requires escalate, or every right, for an `aggregationRule`) and binds
+Crossplane's RBAC manager, which holds escalate and bind; its core role holds
+secrets and webhook configurations cluster-wide. Whoever installs Crossplane
+is therefore cluster-admin in effect, which `tests/run.sh` forbids for this
+runner; the cluster also holds other secrets, so no such identity is an
+option. What remains: Crossplane pre-installed by the cluster's owners (then
+the packages are tested on it, and the crossplane image itself is not tested
+here), or group D tested on kind only. The ADR-007 rev 5 pull request (#230)
+decides.
+
 **Human steps.** The cluster's owners: set the runner's namespace in
 `deploy/openshift-runner/rbac.yaml`, apply it, and keep one runner. The owner:
 review ADR-007 rev 4 and ADR-010 rev 4.
+
+## 2026-12-04, later: the cluster is shared, not dedicated
+
+Added after the cluster's operator corrected the premise of the section
+above. Where it differs from above, this wins. Decision: ADR-007 rev 5.
+
+**Facts.** The runner is ServiceAccount `hardened-images-runner` in
+`stakater-actions-runner-controller` (label `openshift-smoke`; names fixed in
+`rbac.yaml` by #226). The cluster also runs other workloads and holds their
+secrets (a GitOps key, registry and GitHub tokens). The runner's rights are
+`deploy/openshift-runner/rbac.yaml`, a RoleBinding in `default`
+(EndpointSlices), and `system:openshift:scc:privileged` in its own namespace
+for the runner pod's Docker sidecar. Cluster-admin (#223) was closed: its
+premise was false. "Owner's decision 1" above ("dedicated to the factory's
+tests") is withdrawn.
+
+**Incident.** The leftover check labelled the runner's own ClusterRole,
+applied by hand during a run, as that run's leftover, and the next run's
+sweep deleted it (retest runs 47351821504, 47354065756, 47358722721). The
+fix to the check is on `fix/openshift-sweep-protects-runner`; rev 5's RBAC
+also makes it impossible: the runner may change or delete only four
+ClusterRoles and bindings, by name.
+
+**What changed in `rbac.yaml`.** No write on CRDs (read only). ClusterRoles
+and bindings: create and read any, update/patch/delete only
+`smoke-kube-state-metrics`, `smoke-opencost`, `smoke-kube-rbac-proxy-auth`,
+`smoke-kube-rbac-proxy-metrics`, which those three images' `smoke/rbac.yaml`
+now use as fixed names. `tests/run.sh` rejects the removed rights. Kept, with
+the residual risk named in ADR-007 rev 5: patch on every namespace, reads of
+pods and ConfigMaps cluster-wide, and the privileged SCC (every job uses
+Docker only to fetch kubectl, yq, bats and a digest; removing Docker is a
+story to write).
+
+**Images that cannot pass level 2 on this cluster** (escalate/bind, webhooks
+or CRDs): crossplane, function-auto-ready, function-environment-configs,
+function-kcl, provider-helm, provider-keycloak, provider-kubernetes,
+provider-vault, kcp-operator, cloudnative-pg, plugin-barman-cloud,
+etcd-druid, group-sync-operator, stunner-gateway-operator, traefik. ⚠️ From
+reading their tests, not from runs. Recommended to the owner: kind only, and
+no OpenShift claim (ADR-010 rev 4), until a dedicated cluster exists (P.2e).
+
+**Human steps.** The cluster's owners: re-apply `rbac.yaml` after this
+merges, while the runner is idle (an object that appears during a run is
+treated as the run's leftover); pin the runner pod to a node no other
+workload uses. The owner: decide on rev 5 and the fifteen images.
+
+**Waivers (same day, owner's request via the coordinator).** The fifteen
+images above each got a daily "Published <image> fails on OpenShift" issue.
+Each now carries `test.openshiftWaiver` (reason linking issue #237, until
+2027-01-03; check-image rule 25 fails after that): the daily OpenShift
+re-test prints "not run on OpenShift: <reason>", records no run and opens no
+issue. The publish gate is unchanged. Group C (#229) confirmed the secrets
+grants in cloudnative-pg's, plugin-barman-cloud's, group-sync-operator's and
+kcp-operator's upstream ClusterRoles, and kcp-operator's `kubectl create
+namespace`; its namespace-scoped option is weighed in ADR-007 rev 5.
+
+**Owner's decision (2026-12-04, later).** Option (c): kind only for the
+waived images until a dedicated cluster exists (P.2e). Fifteen images are
+waived: the fourteen above, stunner-gateway-operator included (OpenShift run
+47432413224 shows it installing 7 CRDs and 2 APIServices, which rev 5's role
+does not allow), plus traefik. traefik is waived for a
+different reason: it is vanilla-only by design (SA-9864 option A), and
+Traefik v3.8 needs Gateway API v1.7.0, which OpenShift 4.21 does not serve.
+Adding or renewing a waiver no longer republishes the image:
+`changed-images.sh` ignores an `image.yaml` diff that touches only the
+waivers and comments.
+
+**Re-applying the role.** The cluster's owners re-apply `rbac.yaml` only
+after the janitor has swept what earlier runs left: once applied, the
+narrowed role can no longer delete CRDs.

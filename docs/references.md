@@ -199,6 +199,28 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** any file the rule does not know tests everything, never nothing; and the images whose tests use a changed image are found from their own files, so the mapping cannot drift from the tests.
 
+## 16. Running a patched build of a tool (added 2026-12-04, ADR-003 decision 12)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Debian DEP-3, "Patch Tagging Guidelines" (dep-team.pages.debian.net/deps/dep3/) ✅ read 2026-12-04 | A patch carries a header: `Description`, `Origin` (`upstream`, `backport`, `vendor`), `Bug` (upstream bug), `Bug-<Vendor>`, and `Forwarded` (a URL once sent upstream; `no` means not yet, `not-needed` means never) | The header of every patch in `tools/<name>/patches/`; `Bug-Stakater` is the issue that drops it. `scripts/check-tool.sh` requires `Forwarded` (a URL) and `Bug-Stakater` |
+| Fedora packaging guidelines, "Patch Upstream Status" ⚠️ (known, not re-read: the page refused an automated read on 2026-12-04) | Every patch in a spec file has a comment saying its upstream status; upstream first | The same rule, enforced rather than asked for |
+
+**Not found:** a public example of Konflux, or Red Hat, running a patched Hermeto in a pipeline. ⚠️ We believe Konflux runs upstream's releases; not verified (read Konflux's build-definitions prefetch task to check). That is the risk ADR-003 decision 12 names.
+
+**What we add:** a self-test in the tool's own build, offline, of what the patch fixes, so the patched image cannot exist without the fix; and a check in `make verify` that no patch lacks its upstream link or its tracking issue.
+
+## 17. Rust as an image's main language (added 2026-12-04, story L.1, ADR-003 decision 13)
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Red Hat OpenShift Logging's Vector (`ViaQ/vector`, branch `v0.57.0-rh`: `Dockerfile`, `Dockerfile.art`, `Makefile` target `build-offline`), read 2026-12-04 | UBI 9 builder with `cmake`, `perl`, `gcc-c++` and `cyrus-sasl-devel` from RPMs; Rust from `rust-toolset` or rustup; `cargo build --release --offline` with their own, smaller feature list; `protoc` from upstream's `scripts/environment/install-protoc.sh`, which **downloads** it | The UBI runtime and the offline cargo build. Not the feature cut (we build upstream's x86_64 release features) and not the `protoc` download (no network, no generic fetcher). Their Konflux pipeline is not in that repository (no `.tekton/` on the branches looked at) |
+| Vector's own release build (`Makefile` `target/%/vector`, `scripts/cross/Dockerfile`, `Cargo.toml` `target-x86_64-unknown-linux-gnu`) at v0.63.0 | `cross build --release --no-default-features --features target-x86_64-unknown-linux-gnu`, `CFLAGS=-g0 -O3`, fat LTO; `protoc` 21.12; `cmake` from cross-rs' Ubuntu image | The features, profile, flags and `protoc` version, exactly |
+| Chainguard / Wolfi `vector.yaml` (⚠️ not re-read for this story; from the plan) | Builds with `cargo auditable` so scanners read the crates from the binary | cargo-auditable, built here from its pinned source |
+| trivy and syft, tried 2026-12-04 on an image holding Vector's `Cargo.lock` | trivy reads a `Cargo.lock` in an image (1,293 crates); syft's image catalogers do not (0), only cargo-auditable data in binaries | Both: the shipped lockfile and cargo-auditable (check-image rule 24) |
+
+**What we add:** `protoc` and `cmake` built from pinned sources inside the offline build (ADR-003 decision 13 b; ⚠️ no reference does exactly this).
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

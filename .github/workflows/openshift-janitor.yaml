@@ -1,5 +1,5 @@
-# Nightly: remove what smoke test runs left on the OpenShift cluster that is
-# dedicated to the factory's tests (story P.2b level 2, ADR-007 rev 4). Every
+# Nightly: remove what smoke test runs left on the shared OpenShift cluster
+# the tests run on (story P.2b level 2, ADR-007 rev 5). Every
 # run already sweeps before it starts and fails if it leaves anything; this
 # catches a run that was cut off before its cleanup, on a night with no run.
 # It deletes only namespaces named smoke-* and cluster-scoped objects labelled

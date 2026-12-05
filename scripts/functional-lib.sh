@@ -49,6 +49,25 @@ client_pod() {
   kubectl -n "$ns" wait --for=condition=Ready "pod/$name" --timeout=120s >/dev/null 2>&1
 }
 
+# unserved <group/version> <resource...>
+# Print, one per line, the resources of the list the API server does not serve
+# at that group/version (all of them where it serves no such group/version).
+# Fails if discovery cannot be read. For a smoke deploy that installs a CRD
+# only where nothing serves it yet and never changes one that is served: on
+# OpenShift the Ingress Operator owns the Gateway API CRDs and refuses any
+# change to them (run 47387933236, 2026-12-04).
+unserved() {
+  local gv=$1 out have r
+  shift
+  if out=$(kubectl get --raw "/apis/$gv" 2>&1); then
+    have=$(jq -r '.resources[].name' <<<"$out") || return 1
+  else
+    grep -q NotFound <<<"$out" || return 1
+    have=
+  fi
+  for r in "$@"; do grep -qx "$r" <<<"$have" || echo "$r"; done
+}
+
 # eventually <seconds> <command...>: run the command until it succeeds, every
 # two seconds, for at most <seconds>. Exits with the command's last status.
 eventually() {
@@ -74,7 +93,7 @@ turn_relay() {
     spec: {
       restartPolicy: "Never", automountServiceAccountToken: false,
       securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-        + (if $uid == "" then { runAsUser: 1001 } else { runAsUser: ($uid | tonumber) } end)),
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
       containers: [ {
         name: "client", image: $image, imagePullPolicy: "IfNotPresent",
         command: [ "mediactl", "turn", "send", "-t", "3s", "--username", $user, "--password", $pass, $server, $peer ],

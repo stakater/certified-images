@@ -140,11 +140,14 @@ promoted to Red Hat.*
   job runs the staged digest on an OpenShift cluster from a self-hosted
   runner (planning: [p2b-level2-openshift](planning/p2b-level2-openshift.md),
   ADR-007 rev 4). The runner exists and passed level 2 by hand on
-  2026-12-04 in one namespace. 2026-12-04, owner: the cluster is dedicated to
-  the factory's tests, so each run gets a fresh project and the runner a
-  scoped ClusterRole (`deploy/openshift-runner/`, to be applied by the
-  cluster's owners); nothing may be left on the cluster; the daily re-test
-  also runs there. ✅ only after the first publishing run passes it.
+  2026-12-04 in one namespace. 2026-12-04, owner: each run gets a fresh
+  project and the runner a scoped ClusterRole (`deploy/openshift-runner/`,
+  applied by the cluster's owners); nothing may be left on the cluster; the
+  daily re-test also runs there. Same day, corrected: the cluster is
+  **shared** with other workloads and their secrets, not dedicated, so
+  ADR-007 rev 5 narrows the role (no CRD writes; ClusterRoles changed or
+  deleted only by name), and the fourteen images that need escalate/bind,
+  webhooks or CRDs get no OpenShift run there (owner: kind only until P.2e). ✅ only after the first publishing run passes it.
   Extended 2026-11-27 (approved by the owner 2026-11-28, with the instruction to merge its pull request):
   an image that cannot run as one bare pod ships `smoke/deploy.sh` and deploys
   itself into the same restricted namespace. Crossplane is the first.
@@ -161,8 +164,10 @@ promoted to Red Hat.*
 *As anyone shipping a factory image to OpenShift customers, I want every image
 proven on each OpenShift version we support, not one, so that "passed on
 OpenShift" is true for the version a customer actually runs.*
-- **Why:** P.2b level 2 tests on one dedicated cluster, so it proves one
-  version. Customers run several; OpenShift also changes what is available by
+- **Why:** P.2b level 2 tests on one cluster, shared with other workloads,
+  so it proves one version, and cannot test the fourteen images that need
+  escalate/bind, webhooks or CRDs (ADR-007 rev 5); dedicated clusters here
+  could. Customers run several; OpenShift also changes what is available by
   version (Gateway API resources: BackendTLSPolicy from 4.22, TLSRoute later;
   SCO requires 4.22+, epic SA-9862).
 - **Shape (to plan):** one dedicated cluster per supported version (likely
@@ -347,6 +352,16 @@ images we publish without anyone copying digests by hand.*
   person merges it.
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
+
+**Story L.1 — Rust as an image's main language, starting with Vector** 🔨 *(in progress 2026-12-04, PR #179; the Hermeto defect is worked around by the factory's patched Hermeto, ADR-003 decision 12 (#225, pin #236); approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
+*As the SCO team, I want Vector built from source by the factory, so that the
+collector of SCO's audit logs is hardened, scanned and proven like every
+other image.*
+- **Done:** a spike shows Vector builds offline from its pinned commit with
+  typed prefetch only; `images/vector` is published with a functional test
+  of SCO's pipeline shape, an upgrade test of its disk buffer, and a CVE gate
+  that sees its crates; ADR-003 revised for Rust as a main language.
+- **Licence:** MPL-2.0, signed off by the owner's decision to build it.
 
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
