@@ -158,7 +158,7 @@ kubectl create configmap "flags-$RUN" --from-literal=by=flags >/dev/null
 printf "{\"apiVersion\":\"v1\",\"kind\":\"ConfigMap\",\"metadata\":{\"name\":\"stdin-$RUN\"},\"data\":{\"by\":\"stdin\"}}" | kubectl create -f - >/dev/null
 echo "created"
 if out=$(kubectl create configmap "flags-$RUN" --from-literal=by=again 2>&1); then echo "created twice"; exit 1; fi
-echo "$out" | grep -q AlreadyExists
+case $out in *AlreadyExists*) ;; *) echo "second create: $out"; exit 1 ;; esac
 echo "second create refused: AlreadyExists"
 kubectl create configmap "applied-$RUN" --from-literal=v=1 --dry-run=client -o yaml | grep "name: applied-$RUN" >/dev/null
 if kubectl get configmap "applied-$RUN" >/dev/null 2>&1; then echo "dry run created it"; exit 1; fi
