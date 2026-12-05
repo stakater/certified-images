@@ -100,6 +100,12 @@ COPY --from=build --chown=1001:0 --chmod=0555 /out/kubectl /usr/bin/kubectl
 # Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
 USER 1001
 
+# kubectl keeps its discovery cache in $HOME/.kube/cache. UID 1001 has no
+# passwd entry, so HOME would be /, which it cannot write (SA-9927). /tmp is
+# writable without a volume, and on a read-only root filesystem a chart mounts
+# an emptyDir on /tmp.
+ENV HOME=/tmp
+
 # As upstream's image: kubectl is the entrypoint. Jobs that run a script set
 # command: ["/bin/bash", "-c"].
 ENTRYPOINT ["/usr/bin/kubectl"]
