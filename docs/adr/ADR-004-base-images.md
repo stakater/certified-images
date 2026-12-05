@@ -1,7 +1,7 @@
 # ADR-004: Parameterised, digest-pinned base images
 
 - **Status:** Accepted. Revision 3, 2026-12-04 (a UBI application image as the runtime base, for a server the factory cannot build; story J.1). Revision 2, 2026-11-25. Earlier revisions are in `archive/`.
-- **References:** Iron Bank `BASE_REGISTRY/BASE_IMAGE/BASE_TAG` rule; Renovate `pinDigests` (see `docs/references.md` §1); Red Hat's UBI nginx images and NetBird's own `Dockerfile.ubi` (§16)
+- **References:** Iron Bank `BASE_REGISTRY/BASE_IMAGE/BASE_TAG` rule; Renovate `pinDigests` (see `docs/references.md` §1); Red Hat's UBI nginx images and NetBird's own `Dockerfile.ubi` (§18)
 
 ## Decision
 

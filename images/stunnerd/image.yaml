@@ -1,0 +1,80 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04 (issue #120):
+#   (a) no Red Hat image: Red Hat's catalog lists no repository matching
+#       "stunner" (catalog API, 2026-12-04), and it is not in Red Hat Hardened
+#       Images (checked 2026-12-02, issue #120);
+#   (b) MIT: LICENSE at v2.0.2, one module, no other licence file in the tree.
+#       Upstream sells premium tiers that a licence key unlocks at run time;
+#       the code that checks the key is in this MIT tree, and nothing here
+#       uses a key;
+#   (c) maintained: v2.0.2 released 2026-11-18;
+#   (d) SCO deploys it (it runs docker.io/l7mp/stunnerd:1.2.1).
+# Upstream commits go.sum (ADR-003).
+#
+# SCO runs 1.2.1; this is 2.0.2, the latest release. A major version is a
+# separate upgrade for SCO (issue #120): it moves to this image when it moves
+# to STUNner 2.
+#
+# stunnerd is STUNner's dataplane. The operator (images/stunner-gateway-operator)
+# runs it and serves it its configuration; stacks/stunner runs our two images
+# together.
+kind: container
+name: stunnerd
+displayName: Stakater build of stunnerd
+summary: "stunnerd, the STUNner TURN media gateway, rebuilt from source on Red Hat UBI"
+description: >-
+  stunnerd is the dataplane of STUNner, a Kubernetes media gateway: a TURN server that lets WebRTC and other real-time media clients reach media servers inside a cluster through one public address, relaying only to the backends its routes allow. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [stunner, stunnerd, turn, stun, webrtc, media-gateway, kubernetes]
+
+upstream:
+  repo: https://github.com/l7mp/stunner
+  # renovate: datasource=github-tags depName=l7mp/stunner
+  version: v2.0.2
+  commit: ea262a03b9846574d63c5abffa1157854e9e566e   # tag must dereference to this (ADR-003)
+  license: MIT
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose:
+#   - The binary is /usr/local/bin/stunnerd, not /usr/bin/stunnerd. Both are
+#     on PATH, which is how the operator runs it (command "stunnerd").
+#   - ENTRYPOINT stunnerd with CMD "-c file:///stunnerd.conf", where upstream
+#     has "stunnerd -c /stunnerd.conf" in CMD. stunnerd takes a bare path for
+#     the address of a configuration server (it asks http:///stunnerd.conf/...
+#     and fails: seen in this image's first CI run, 2026-12-04), so upstream's
+#     default does not load the file it ships. file:// does.
+#   - USER 1001; upstream's image (FROM scratch) has no user and runs as root.
+#   - The build date is not compiled in, so the same source gives the same binary.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # stunnerd has no version flag; it logs its version first thing, and then
+  # fails on a configuration that does not exist (ADR-010, rule 22).
+  version:
+    command: ["-c", "file:///no/such/stunnerd.conf"]
+  badConfig:
+    command: ["-c", "file:///no/such/stunnerd.conf"]
+    message: "failed to read config file.*/no/such/stunnerd.conf"
+
+# Smoke test: smoke/deploy.sh runs stunnerd as a TURN server with a fixed
+# configuration (no operator), next to two UDP echo servers (MEDIACTL_IMAGE in
+# tools.env), of which its configuration routes to one. functional/test.sh then
+# relays through it with a TURN client.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-04: a rebuild of MIT software on UBI, which SCO on vanilla
+# Kubernetes must pull without a login.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (issue #120)

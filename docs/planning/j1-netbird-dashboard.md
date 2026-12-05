@@ -45,7 +45,7 @@ factory cannot build nginx (C) and the image needs a web server.
   nginx on UBI, port 8080, UID 10001 in group 0, temp paths in `/tmp/nginx`,
   start-up script as entrypoint and nginx as command. We copy this layout.
 - Red Hat's `ubi9/nginx-1xx` images (sclorg `nginx-container`), documented by
-  Red Hat as a base for serving static content. `docs/references.md` §16.
+  Red Hat as a base for serving static content. `docs/references.md` §18.
 - `images/prometheus` (story P.1b): a JavaScript stage in the same
   Containerfile, prefetched by Hermeto, Node pinned by digest.
 
@@ -141,5 +141,5 @@ Not changing: any script or workflow, ADR-003, the Go template.
 
 The roadmap Done line; `make verify` green; the PR's CI green at every stage;
 README Status row, `docs/licences-tldr.md`, `docs/licences.md`, ADR-004 rev 3
-and `docs/references.md` §16 updated. Open ⚠️: AGPL "only" vs "or later";
+and `docs/references.md` §18 updated. Open ⚠️: AGPL "only" vs "or later";
 the CVE surface of the larger base (311 RPMs).

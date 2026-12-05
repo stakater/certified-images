@@ -43,21 +43,22 @@ request, by the factory team and by the re-scan's fix pull requests alike.
 
 | Changed file | Tested |
 |---|---|
-| `images/<name>/**` (tests included) | that image; every image whose own files name it, until nothing is added; every stack listing any of them |
+| `images/<name>/**` (tests included) | that image; every image whose own files read its directory, until nothing is added; every stack listing any of them |
 | `stacks/<name>/**` | that stack and the images it lists |
 | `docs/**`, `approved/**`, `site/**`, `.claude/**`, top-level `*.md` | nothing |
 | anything else (`scripts/**`, `tools.env`, `Makefile`, workflows, `tests/**`, `renovate.json`, ...) | every image and stack |
 | all-zero base (not a pull request) | every image and stack |
 
-"Names it" means one of: the path `images/<name>/` (a checkout dependency:
-plugin-barman-cloud's smoke test runs `images/cloudnative-pg/smoke/deploy.sh`),
-`ghcr.io/stakater/ubi/<name>`, or the `tools.env` variable pinned to
-`ghcr.io/stakater/ubi/<name>` (prometheus-config-reloader uses
-`PROMETHEUS_IMAGE`). Derived with `git grep` at the head commit, not kept as a
-list. On 2026-12-04 it gives: cloudnative-pg → plugin-barman-cloud;
-function-kcl → function-auto-ready, function-environment-configs; kcp →
-kcp-operator; openbao → provider-vault; prometheus →
-prometheus-config-reloader; pushgateway → kube-rbac-proxy.
+"Reads it" means the image's own files contain the path `images/<name>/` (a
+checkout dependency: plugin-barman-cloud's smoke test runs
+`images/cloudnative-pg/smoke/deploy.sh`). Derived with `git grep` at the head
+commit, not kept as a list. On 2026-12-04 that is the only such pair.
+
+2026-12-04, owner's decision: images that only use our *published* build of
+another image (`ghcr.io/stakater/ubi/<name>`, or its `tools.env` pin) are no
+longer listed. Their test runs a pinned digest, so a change to the other
+image's source does not change what they test; the real change reaches them
+when Renovate bumps `tools.env`, which tests everything.
 
 `images.yaml`, `list` job: checkout with `fetch-depth: 2`; on `pull_request`
 the base is `HEAD^1` of the merge commit, otherwise all zeros. Job names do not
@@ -71,8 +72,8 @@ workflow's path filter.
 
 `tests/run.sh`, unit, a fixture git repository: one image changed → it and its
 stack; an image's test changed → also the image that reads its directory; an
-image changed → also images using our published build of it (tools.env
-variable, direct reference; a longer name does not match); a stack-only change
+image changed → not the images that only use our published, pinned build of
+it; a stack-only change
 → the stack and its images; docs → nothing; a script, `tools.env`, or an
 unknown file → everything; a removed image → not listed; all-zero base →
 everything; an unknown commit fails.
@@ -89,13 +90,9 @@ skipped image's check never reports, so require the `list` job and the
 
 ## Out of scope
 
-- Fixture pins are published digests, so a change to `images/prometheus` does
-  not change what prometheus-config-reloader's test runs; that dependent is
-  tested anyway, by the owner's ask (conservative). The real change reaches
-  dependents when Renovate bumps `tools.env`, which tests everything.
 - Crossplane core's pin is used by every package's smoke test through
   `scripts/xpkg-smoke.sh`, not by the packages' own files, so a change to
-  `images/crossplane` does not list the packages. Same reasoning as above.
+  `images/crossplane` does not list the packages, for the same reason: they run its published, pinned build.
 
 ## Done means
 

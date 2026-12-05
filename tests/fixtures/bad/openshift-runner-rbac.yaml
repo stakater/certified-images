@@ -14,6 +14,14 @@ rules:
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get, list]
+  # Deleting a CRD deletes every object of its kind, in every namespace.
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, create, delete]
+  # Deleting any ClusterRole: no escalation check stops a delete.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    verbs: [get, list, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

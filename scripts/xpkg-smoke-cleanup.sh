@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Remove what scripts/xpkg-smoke.sh created outside the test namespace
-# (scripts/smoke-test.sh runs this last; the namespace it deletes itself).
-# CRDs are left in place: on the throwaway cluster used for pull requests they
-# go with the cluster, and deleting CRDs on a shared cluster is not something
-# a test does.
+# (scripts/smoke-test.sh runs this last; the namespace it deletes itself):
+# the package, its runtime config and any helper function, while Crossplane
+# still runs to release their finalizers, then Crossplane, then Crossplane's
+# own CRDs and webhook configuration, but only if this test's Crossplane
+# installed them (crossplane_claim, lib.sh): the OpenShift cluster outlives
+# the test.
 set -uo pipefail
 
-NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
-NAME=${TEST_NAME:?TEST_NAME must be set}
-TYPE=${TEST_PACKAGE_TYPE:?TEST_PACKAGE_TYPE must be set}
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/lib.sh"
 
-kubectl delete "$TYPE.pkg.crossplane.io" "$NAME" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-kubectl delete deploymentruntimeconfig.pkg.crossplane.io "xpkg-smoke-$NAME" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-helm uninstall xpkg-smoke-crossplane --namespace "$NS" >/dev/null 2>&1 || true
+NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
+crossplane_remove "$NS" xpkg-smoke-crossplane "${TEST_TIMEOUT:-90}"

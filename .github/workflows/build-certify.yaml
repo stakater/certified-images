@@ -63,7 +63,10 @@ jobs:
   build:
     name: ${{ inputs.image-dir }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 45 minutes for every image but vector: a Rust release build with
+    # upstream's profile (fat LTO, one codegen unit) takes far longer on a
+    # 4-core runner (story L.1). Raised for that image only, on purpose.
+    timeout-minutes: ${{ inputs.image-dir == 'images/vector' && 240 || 45 }}
     # Two publishes of one image must not race for the same release number.
     concurrency:
       group: ${{ inputs.publish && 'publish' || github.ref }}-${{ inputs.image-dir }}

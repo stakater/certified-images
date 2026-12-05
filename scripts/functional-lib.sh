@@ -30,6 +30,11 @@ restart_pod() {
 # Runs under restricted pod security. Needs UBI_MINIMAL_IMAGE (tools.env).
 client_pod() {
   local ns=$1 name=$2 uid=${3:-}
+  # A client of the same name left by an earlier run may still be terminating
+  # (a test deletes it without waiting): applying over it changes nothing, it
+  # still looks Ready, and exec into it then fails. Seen on OpenShift,
+  # 2026-12-04 (pushgateway's second run). Wait until it is gone.
+  kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || return 1
   jq -n --arg name "$name" --arg image "${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}" --arg uid "$uid" '{
     apiVersion: "v1", kind: "Pod", metadata: { name: $name },
     spec: {
@@ -44,6 +49,25 @@ client_pod() {
   kubectl -n "$ns" wait --for=condition=Ready "pod/$name" --timeout=120s >/dev/null 2>&1
 }
 
+# unserved <group/version> <resource...>
+# Print, one per line, the resources of the list the API server does not serve
+# at that group/version (all of them where it serves no such group/version).
+# Fails if discovery cannot be read. For a smoke deploy that installs a CRD
+# only where nothing serves it yet and never changes one that is served: on
+# OpenShift the Ingress Operator owns the Gateway API CRDs and refuses any
+# change to them (run 47387933236, 2026-12-04).
+unserved() {
+  local gv=$1 out have r
+  shift
+  if out=$(kubectl get --raw "/apis/$gv" 2>&1); then
+    have=$(jq -r '.resources[].name' <<<"$out") || return 1
+  else
+    grep -q NotFound <<<"$out" || return 1
+    have=
+  fi
+  for r in "$@"; do grep -qx "$r" <<<"$have" || echo "$r"; done
+}
+
 # eventually <seconds> <command...>: run the command until it succeeds, every
 # two seconds, for at most <seconds>. Exits with the command's last status.
 eventually() {
@@ -54,4 +78,36 @@ eventually() {
     [ "$(date +%s)" -lt "$deadline" ] || return "$rc"
     sleep 2
   done
+}
+
+# turn_relay <namespace> <name> <TURN server host:port> <username> <password> <peer ip:port> <UID or empty>
+# Send UDP packets for a few seconds to a peer through a TURN server, from a
+# pod in the namespace, with mediactl (MEDIACTL_IMAGE, tools.env), and succeed
+# only if they come back: the peer is an echo server. mediactl exits non-zero
+# when nothing came back. Prints what mediactl said. For the STUNner images.
+turn_relay() {
+  local ns=$1 name=$2 server=$3 user=$4 pass=$5 peer=$6 uid=${7:-} phase deadline
+  jq -n --arg name "$name" --arg image "${MEDIACTL_IMAGE:?MEDIACTL_IMAGE must be set (tools.env)}" --arg uid "$uid" \
+    --arg server "turn:$server?transport=udp" --arg user "$user" --arg pass "$pass" --arg peer "$peer" '{
+    apiVersion: "v1", kind: "Pod", metadata: { name: $name },
+    spec: {
+      restartPolicy: "Never", automountServiceAccountToken: false,
+      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+      containers: [ {
+        name: "client", image: $image, imagePullPolicy: "IfNotPresent",
+        command: [ "mediactl", "turn", "send", "-t", "3s", "--username", $user, "--password", $pass, $server, $peer ],
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+      } ]
+    } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
+  deadline=$(($(date +%s) + 90))
+  while :; do
+    phase=$(kubectl -n "$ns" get pod "$name" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+    case "$phase" in Succeeded | Failed) break ;; esac
+    [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 2
+  done
+  kubectl -n "$ns" logs "$name" 2>&1 | tail -n 5
+  kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  [ "$phase" = Succeeded ]
 }

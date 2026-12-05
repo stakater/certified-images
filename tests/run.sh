@@ -216,6 +216,37 @@ expect_fail "check-image: a waiver more than 30 days ahead fails rule 21" "rule 
 dir=$(waived func-both later 2026-12-20) && cp -R "$FIX/image-good/functional" "$dir/"
 expect_fail "check-image: a waiver next to a functional test fails rule 21" "rule 21:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
+# OpenShift cluster does not give says so with test.openshiftWaiver, a reason
+# and a date at most 30 days ahead. The daily OpenShift re-test then does not
+# run it, records no pass, and opens no issue for it.
+os_waived() { # <case-name> <reason> <until>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk -v reason="$2" -v until="$3" '{ print } /^  command: \["--help"\]/ {
+    print "  openshiftWaiver:"
+    if (reason != "") print "    reason: " reason
+    if (until != "") print "    until: " until }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(os_waived os-waived 'needs escalate and bind' 2026-12-20)
+expect_pass "check-image: an OpenShift waiver with a reason and a date within 30 days passes rule 25" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+os_retest() { # <image dir>: the OpenShift re-test's output must be the waiver's reason, alone
+  local got
+  got=$(RETEST_PLATFORM=openshift scripts/retest-image.sh "$1" "$TMP/os-retest-out")
+  [ "$got" = "waived=needs escalate and bind" ] || {
+    echo "got: $got"
+    return 1
+  }
+}
+expect_pass "retest-image: an OpenShift waiver is not run on OpenShift, and says why" os_retest "$dir"
+dir=$(os_waived os-no-reason '' 2026-12-20)
+expect_fail "check-image: an OpenShift waiver without a reason fails rule 25" "rule 25:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(os_waived os-expired later 2026-11-20)
+expect_fail "check-image: an OpenShift waiver whose date has passed fails rule 25" "rule 25:.*expired" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(os_waived os-too-far later 2027-03-01)
+expect_fail "check-image: an OpenShift waiver more than 30 days ahead fails rule 25" "rule 25:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
 # rule 22 (ADR-010 layer 4, copied from Hummingbird's "versions" test): the
 # image says how its binary reports its version, so the build can check it is
 # the pinned one; or says why it reports none.
@@ -289,6 +320,29 @@ expect_fail "check-image: smoke.writable that is not a list fails rule 14" "rule
 dir=$(mutate container-with-package image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
 expect_fail "check-image: a container with a package block fails rule 19" "rule 19:.*kind: xpkg" scripts/check-image.sh "$dir"
 
+# rule 25 (story L.1, ADR-003 decision 13): Rust as an image's main language.
+# cargo is a main-language prefetch like gomod. The CVE gate sees no crate in a
+# Rust binary unless the image tells it: grype reads only what cargo-auditable
+# records in the binary, and trivy also reads a shipped Cargo.lock. So a Rust
+# image does both.
+rust() { # <case-name>: the good fixture turned into a good Rust image
+  local dir
+  dir=$(mutate "$1" image.yaml 's/"type": "gomod"/"type": "cargo"/')
+  printf 'RUN cargo auditable build --release --locked --offline\n' >>"$dir/Containerfile"
+  printf 'COPY --from=build /src/Cargo.lock /usr/share/image-good/Cargo.lock\n' >>"$dir/Containerfile"
+  echo "$dir"
+}
+dir=$(rust rust-good)
+expect_pass "check-image: a Rust image (cargo prefetch of the main source) with cargo-auditable and a shipped Cargo.lock passes" scripts/check-image.sh "$dir"
+dir=$(rust rust-no-lock) && sed -i.bak -e '/Cargo.lock/d' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: a Rust image that ships no Cargo.lock fails rule 25" "rule 25:.*Cargo.lock" scripts/check-image.sh "$dir"
+dir=$(rust rust-lock-elsewhere) && sed -i.bak -e 's#/usr/share/image-good/Cargo.lock#/Cargo.lock#' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: a Rust image that ships its Cargo.lock elsewhere fails rule 25" "rule 25:.*/usr/share/image-good/Cargo.lock" scripts/check-image.sh "$dir"
+dir=$(rust rust-not-auditable) && sed -i.bak -e 's/cargo auditable build/cargo build/' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+expect_fail "check-image: a Rust image built without cargo-auditable fails rule 25" "rule 25:.*cargo auditable" scripts/check-image.sh "$dir"
+dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
+expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
+
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
 PKG="$TMP/pkg" && mkdir -p "$PKG"
@@ -315,6 +369,31 @@ expect_fail "check-package: an object that is not a CRD fails" "ConfigMap" scrip
 expect_fail "check-package: a dependency on an upstream package fails" "xpkg.upbound.io" scripts/check-package.sh "$PKG/upstream-dep.yaml" provider
 expect_fail "check-package: a missing file fails" "" scripts/check-package.sh "$PKG/does-not-exist.yaml" provider
 expect_fail "check-package: an unknown type fails" "provider or function" scripts/check-package.sh "$PKG/provider.yaml" configuration
+
+# ---------------------------------------------------------- check-tool.sh
+# A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
+# and every patch says where upstream has it and which issue drops it.
+expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
+
+# mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
+mutate_tool() {
+  local dir="$TMP/tool-$1/hermeto"
+  mkdir -p "$TMP/tool-$1" && cp -R tools/hermeto "$dir"
+  sed -i.bak -e "$3" "$dir/$2" && rm -f "$dir/$2.bak"
+  echo "$dir"
+}
+while IFS='|' read -r name file expr pattern; do
+  [ -z "$name" ] && continue
+  expect_fail "check-tool: $name" "$pattern" scripts/check-tool.sh "$(mutate_tool "$name" "$file" "$expr")"
+done <<'CASES'
+base not pinned by digest|Containerfile|s#^FROM \([^@]*\)@sha256:.*#FROM \1#|FROM .* not pinned by digest
+patch not offered upstream|patches/0001-cargo-inherited-workspace-version.patch|/^Forwarded:/d|Forwarded
+patch marked not forwarded|patches/0001-cargo-inherited-workspace-version.patch|s#^Forwarded: .*#Forwarded: no#|Forwarded
+patch without a tracking issue|patches/0001-cargo-inherited-workspace-version.patch|/^Bug-Stakater:/d|Bug-Stakater
+CASES
+dir=$(mutate_tool no-patches Containerfile 's/^/&/')
+rm -rf "$dir/patches"
+expect_fail "check-tool: a tool directory without patches" "no patches" scripts/check-tool.sh "$dir"
 
 # ----------------------------------------------------------- new-image.sh
 # Runs in a copy of the repo with a stub git, so it never touches the network.
@@ -358,18 +437,31 @@ expect_fail "new-image: refuses an existing directory" "exists" new_image annota
 expect_fail "new-image: fails on an unknown tag" "not found" new_image ghost example/ghost v9.9.9
 expect_fail "new-image: missing arguments fail" "" new_image only-a-name
 expect_fail "new-image: refuses a name that is not a lowercase slug" "lowercase" new_image Bad_Name example/annotated v1.0.0
+# A Rust upstream (story L.1): the rust template, with cargo prefetches,
+# cargo-auditable as a pinned second source, and a shipped Cargo.lock.
+expect_pass "new-image: scaffolds a Rust upstream from the rust template" new_image rusty example/annotated v1.0.0 rust
+expect_pass "new-image: a Rust scaffold prefetches the main source with cargo" \
+  has images/rusty/image.yaml '"type": "cargo", "path": "."'
+expect_pass "new-image: a Rust scaffold builds with cargo-auditable" \
+  has images/rusty/Containerfile "cargo auditable build"
+expect_pass "new-image: the Rust scaffold's Containerfile passes hadolint" \
+  make -s lint-containerfiles CONTAINERFILES="tests/.tmp/sandbox/images/rusty/Containerfile"
+expect_fail "new-image: refuses a language it has no template for" "no template" new_image cobol example/annotated v1.0.0 cobol
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
 # check-image must flag exactly those four.
-scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh images/annotated 2>&1)
-scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
-if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 4" ]; then
-  ok "new-image: scaffold fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)"
-else
-  ko "new-image: scaffold fails only rules 4, 11, 14, 15, 21 and 22" "got: '$scaffold_rules'
+# The Rust scaffold the same: it must already meet rule 25.
+for scaffold in annotated rusty; do
+  scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh "images/$scaffold" 2>&1)
+  scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
+  if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 4" ]; then
+    ok "new-image: scaffold ($scaffold) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)"
+  else
+    ko "new-image: scaffold ($scaffold) fails only rules 4, 11, 14, 15, 21 and 22" "got: '$scaffold_rules'
 $scaffold_out"
-fi
+  fi
+done
 
 # -------------------------------------------------------- fetch-source.sh
 # A throwaway local repository plays the upstream, so no network is needed.
@@ -554,6 +646,38 @@ dir=$(mutate lockfile-no-reason image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
 expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
+
+# rule 24 (ADR-003 decision 11): a lockfile of our own for a build tool that
+# upstream fetches at build time. It must say where upstream pins the tool's
+# checksum, and the Containerfile must check the tool against it.
+tool_yaml() { # <case> <deviation lines after "kind: lockfile"> [Containerfile line]
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  mkdir -p "$dir/patches" && : >"$dir/patches/0001-tool.patch"
+  printf 'deviations:\n  - patch: patches/0001-tool.patch\n    kind: lockfile\n    reason: upstream fetches its package manager at build time\n%s' "$2" >>"$dir/image.yaml"
+  [ -z "${3:-}" ] || printf '%s\n' "$3" >>"$dir/Containerfile"
+  echo "$dir"
+}
+CHECK_LINE='RUN sha512sum -c sum _tools/yarn/node_modules/@yarnpkg/cli-dist/bin/yarn.js'
+dir=$(tool_yaml tool-good '    tool: "@yarnpkg/cli-dist@4.18.1"
+    checksum: webui/package.json packageManager
+' "$CHECK_LINE")
+expect_pass "check-image: a tool lockfile with upstream's checksum, checked in the Containerfile, passes rule 24" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-no-checksum '    tool: "@yarnpkg/cli-dist@4.18.1"
+' "$CHECK_LINE")
+expect_fail "check-image: a tool lockfile that does not say where upstream pins its checksum fails rule 24" "rule 24:.*checksum" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-unchecked '    tool: "@yarnpkg/cli-dist@4.18.1"
+    checksum: webui/package.json packageManager
+' '# sha512sum node_modules/@yarnpkg/cli-dist/bin/yarn.js, only a comment')
+expect_fail "check-image: a tool lockfile the Containerfile never checks fails rule 24" "rule 24:.*Containerfile" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-no-version '    tool: "@yarnpkg/cli-dist"
+    checksum: webui/package.json packageManager
+' "$CHECK_LINE")
+expect_fail "check-image: a tool without an exact version fails rule 24" "rule 24:.*version" scripts/check-image.sh "$dir"
+dir=$(mutate tool-on-cve-patch image.yaml 's/^consumers: \[\]/consumers: []/')
+mkdir -p "$dir/patches" && : >"$dir/patches/0001-x.patch"
+printf 'deviations:\n  - patch: patches/0001-x.patch\n    reason: bump\n    fixes: [CVE-2026-1]\n    tool: "x@1.0.0"\n' >>"$dir/image.yaml"
+expect_fail "check-image: only a lockfile deviation may name a tool (rule 24)" "rule 24:.*lockfile" scripts/check-image.sh "$dir"
 
 # ------------------------------------------------------- check-hygiene.sh
 # Checks applied to every image (ADR-010 layer 4, story T.1 step 3), copied
@@ -1305,11 +1429,51 @@ expect_pass "changed-images: a change to an image's tests only (functional/, smo
 expect_pass "changed-images: a change to the tests and the image lists the image" \
   ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
 
+# Nor does adding or renewing a waiver (test.functionalWaiver,
+# test.openshiftWaiver): it changes what is tested, not the image (owner,
+# 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
+CW="$TMP/changed-waivers"
+mkdir -p "$CW/scripts" "$CW/images/a"
+cp scripts/changed-images.sh "$CW/scripts/" 2>/dev/null
+(
+  cd "$CW" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  printf 'name: a\ntest:\n  command: ["--help"]\n' >images/a/image.yaml
+  git add . && git commit -q -m base
+  printf 'name: a\ntest:\n  # why\n  openshiftWaiver:\n    reason: "needs bind"\n    until: 2027-01-03\n  command: ["--help"]\n' >images/a/image.yaml
+  git add . && git commit -q -m "add a waiver"
+  sed -i.bak 's/2027-01-03/2027-02-01/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "renew it"
+  sed -i.bak 's/--help/--version/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "change the start-up test"
+  sed -i.bak 's/2027-02-01/2027-02-20/' images/a/image.yaml && rm images/a/image.yaml.bak && echo x >images/a/Containerfile
+  git add . && git commit -q -m "renew, and change the Containerfile"
+) >/dev/null 2>&1
+cwaived() { # <before> <after> <expected-json>
+  local got
+  got=$(cd "$CW" && scripts/changed-images.sh "$1" "$2") || return 1
+  [ "$got" = "$3" ] || {
+    echo "expected $3, got $got"
+    return 1
+  }
+}
+expect_pass "changed-images: adding a waiver to image.yaml lists nothing" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~4)" "$(git -C "$CW" rev-parse HEAD~3)" '[]'
+expect_pass "changed-images: renewing a waiver lists nothing" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~3)" "$(git -C "$CW" rev-parse HEAD~2)" '[]'
+expect_pass "changed-images: any other image.yaml change lists the image" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~2)" "$(git -C "$CW" rev-parse HEAD~1)" '["images/a"]'
+expect_pass "changed-images: a waiver and another file changed lists the image" \
+  cwaived "$(git -C "$CW" rev-parse HEAD~1)" "$(git -C "$CW" rev-parse HEAD)" '["images/a"]'
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
-# dependency); d's test uses tools.env's pin of our e, f names our e directly,
-# g names our ee (a longer name that must not match e).
+# dependency); d's test uses tools.env's pin of our e and f names our published
+# e: those run a pinned published build, so a change to e's source does not
+# change what they test, and they are not listed. g names our ee.
 PR="$TMP/pr-images"
 mkdir -p "$PR/scripts" "$PR/docs" "$PR/stacks/s"
 for i in a b c d e ee f g; do mkdir -p "$PR/images/$i/functional"; done
@@ -1351,8 +1515,8 @@ expect_pass "pr-images: one image changed lists it and the stacks that run it" \
   pr_images base b '{"dirs":["images/b"],"stacks":["stacks/s"]}'
 expect_pass "pr-images: an image's test changed also lists the images whose tests read its directory" \
   pr_images b a '{"dirs":["images/a","images/c"],"stacks":["stacks/s"]}'
-expect_pass "pr-images: an image changed also lists the images whose tests use our published build of it" \
-  pr_images a e '{"dirs":["images/d","images/e","images/f"],"stacks":[]}'
+expect_pass "pr-images: an image changed does not list the images that only use our published, pinned build of it" \
+  pr_images a e '{"dirs":["images/e"],"stacks":[]}'
 expect_pass "pr-images: a stack-only change lists the stack and its images" \
   pr_images e stack '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
 expect_pass "pr-images: a docs-only change lists nothing" \
@@ -1490,7 +1654,7 @@ expect_pass "smoke-test: on OpenShift the UID is left for the cluster to assign"
 
 # ---------------------------------- smoke-test.sh on a long-lived cluster
 # Level 2 runs on an OpenShift cluster that outlives every run (story P.2b,
-# 2026-12-04: dedicated to the factory's tests). By default each run gets a
+# shared with other workloads, ADR-007 rev 5). By default each run gets a
 # fresh namespace, made with a ProjectRequest so the runner is admin of that
 # project only; SMOKE_NAMESPACE keeps #70's fixed-namespace mode. A stub
 # kubectl logs every call and plays a cluster where the pod is admitted, Ready
@@ -1514,7 +1678,16 @@ case "$*" in
     exit
     ;;
   'auth can-i --list'*) printf '%b\n' "${STUB_CANLIST:-Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]}" ;;
-  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\n' ;;
+  # Who the runner is, and the RBAC that binds it (its own, never a leftover).
+  'auth whoami'*)
+    [ -z "${STUB_WHOAMI_FAIL:-}" ] || exit 1
+    printf '%s' "${STUB_WHOAMI:-system:serviceaccount:runners:runner}"
+    ;;
+  'get clusterrolebindings.rbac.authorization.k8s.io -o json'*) if [ -n "${STUB_CRBS:-}" ]; then printf '%s' "$STUB_CRBS"; else echo '{"items":[]}'; fi ;;
+  # OpenShift's projectrequests says it may be listed; the answer is a Status.
+  # Its authorization.openshift.io kinds and its projects only mirror RBAC and
+  # namespaces.
+  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\nclusterroles.authorization.openshift.io\nclusterrolebindings.authorization.openshift.io\nprojects.project.openshift.io\n' ;;
   'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
   *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
@@ -1530,6 +1703,7 @@ case "$*" in
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
   *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
+  *' apply -f /'*) cat "${@: -1}"* >>"$KLOG" ;; # the extra manifests, a directory
 esac
 exit 0
 STUB
@@ -1559,6 +1733,30 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# An extra manifest (a stub dependency) runs as the test's UID, never a fixed
+# one: OpenShift's restricted-v2 rejects a UID outside the namespace's range,
+# so there the line is dropped and the cluster assigns it.
+mkdir -p "$FN/image-extras/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-extras/"
+printf 'kind: ConfigMap\nmetadata:\n  namespace: __NAMESPACE__\nrunAsUser: __RUN_AS_USER__\nrunAsGroup: 0\n' >"$FN/image-extras/smoke/stub.yaml"
+extras_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 SMOKE_NAMESPACE=fixed "$@" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras" >/dev/null 2>&1
+}
+extras_uid() {
+  extras_smoke "$FN/extras-uid.log" SMOKE_RUN_AS_USER=1000680000 || return 1
+  grep -qx 'runAsUser: 1000680000' "$FN/extras-uid.log" && grep -qx '  namespace: fixed' "$FN/extras-uid.log"
+}
+expect_pass "smoke-test: __RUN_AS_USER__ in an extra manifest is the test's UID" extras_uid
+extras_no_uid() {
+  extras_smoke "$FN/extras-nouid.log" SMOKE_RUN_AS_USER= || return 1
+  grep -qx 'runAsGroup: 0' "$FN/extras-nouid.log" && ! grep -q 'runAsUser' "$FN/extras-nouid.log"
+}
+expect_pass "smoke-test: where the cluster assigns the UID, the extra manifest's runAsUser line is dropped" extras_no_uid
 # Fresh namespace, the default: made, labelled with the run and for
 # restricted pod security, and deleted. On OpenShift (SMOKE_PROJECT_REQUEST=1)
 # through the project API, so the runner needs no right over other namespaces.
@@ -1636,11 +1834,44 @@ cani_is() { # <rules> <expected kinds>: the kinds a rule list lets this identity
     return 1
   }
 }
-expect_pass "cluster_listable_kinds: a wildcard rule lists every kind" \
+expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status), nor the kinds that only mirror others (authorization.openshift.io, projects)" \
   cani_is 'R N RN V\n*.*   []   []   [*]' 'namespaces clusterroles.rbac.authorization.k8s.io nodes'
 expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
   cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
   'namespaces clusterroles.rbac.authorization.k8s.io'
+# crossplane_claim / crossplane_remove (lib.sh): a Crossplane test removes
+# Crossplane's cluster-scoped objects only if its own Crossplane made them.
+XP="$TMP/xp" && mkdir -p "$XP/bin"
+cat >"$XP/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"$XLOG"
+case "$*" in
+  "get crd providers.pkg.crossplane.io"*) [ "${XP_FORBIDDEN:-}" ] && { echo forbidden; exit 1; }; [ "${XP_CRD:-}" ] && echo customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io ;;
+  *"get configmap"*) [ "${XP_OWNED:-}" ] || exit 1 ;;
+  "get crd -o name") printf 'customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io\ncustomresourcedefinition.apiextensions.k8s.io/other.example.com\n' ;;
+  "get validatingwebhookconfigurations"*) printf 'validatingwebhookconfiguration.admissionregistration.k8s.io/crossplane-no-usages\nvalidatingwebhookconfiguration.admissionregistration.k8s.io/other\n' ;;
+esac
+exit 0
+STUB
+cat >"$XP/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+echo "helm $*" >>"$XLOG"
+STUB
+chmod +x "$XP/bin/kubectl" "$XP/bin/helm"
+xp() { : >"$XP/log"; env PATH="$XP/bin:$PATH" XLOG="$XP/log" "$@" bash -c '. scripts/lib.sh; crossplane_claim ns && crossplane_remove ns rel 1'; }
+xp_removes_own() {
+  xp XP_OWNED=1 >/dev/null 2>&1 || return 1
+  grep -q 'create configmap crossplane-smoke-owner' "$XP/log" &&
+    grep -q 'delete .*providers.pkg.crossplane.io.* --all' "$XP/log" &&
+    grep -q 'delete .*customresourcedefinition.*/providers.pkg.crossplane.io' "$XP/log" &&
+    grep -q 'delete .*/crossplane-no-usages' "$XP/log" &&
+    ! grep -q 'other' "$XP/log"
+}
+expect_pass "crossplane_remove: removes the packages, then its own CRDs and webhook configuration, nothing else" xp_removes_own
+xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'helm uninstall rel' "$XP/log"; }
+expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
+expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
+expect_fail "crossplane_claim: a cluster it cannot ask fails" "could not ask" xp XP_FORBIDDEN=1
 labels_new_objects() {
   # The run itself fails (the new object stays in this stub); the label is
   # what is checked here.
@@ -1650,6 +1881,43 @@ labels_new_objects() {
     ! grep -q '^label clusterrole.rbac.authorization.k8s.io/old' "$FN/mark.log"
 }
 expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label; older ones do not" labels_new_objects
+# The runner's own RBAC is never the run's (2026-12-04: the owner applied it
+# while a run was in progress, that run labelled it, and the next run's sweep
+# deleted the runner's ClusterRole). Found from who the runner is: the
+# ClusterRoleBindings whose subjects include it, and the ClusterRoles they
+# reference.
+RUNNER_SA=system:serviceaccount:stakater-actions-runner-controller:hardened-images-runner
+RUNNER_CRBS='{"items":[{"metadata":{"name":"hardened-images-runner"},"roleRef":{"kind":"ClusterRole","name":"hardened-images-runner"},"subjects":[{"kind":"ServiceAccount","name":"hardened-images-runner","namespace":"stakater-actions-runner-controller"}]},{"metadata":{"name":"someone-else"},"roleRef":{"kind":"ClusterRole","name":"smoke-x"},"subjects":[{"kind":"ServiceAccount","name":"x","namespace":"smoke-1"}]}]}'
+RUNNER_OBJS="$(printf 'clusterrole.rbac.authorization.k8s.io/hardened-images-runner\nclusterrolebinding.rbac.authorization.k8s.io/hardened-images-runner')"
+runner_rbac_mid_run() {
+  local out
+  out=$(fixed_smoke "$FN/runner-mid.log" STUB_CANI=yes STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+    STUB_AFTER="$RUNNER_OBJS" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  ! grep -q '^label .*hardened-images-runner' "$FN/runner-mid.log"
+}
+expect_pass "smoke-test: the runner's ClusterRole and binding appearing mid-run are neither labelled nor a leftover" runner_rbac_mid_run
+expect_fail "smoke-test: next to the runner's own RBAC, a real leftover ClusterRole still fails the run, by name" \
+  "still there after its cleanup: clusterrole.rbac.authorization.k8s.io/smoke-x\. " \
+  fixed_smoke "$FN/runner-left.log" STUB_CANI=yes STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+  STUB_AFTER="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-x' "$RUNNER_OBJS")"
+expect_fail "smoke-test: if it cannot tell who the runner is, the run fails (it could not protect the runner's RBAC)" "who this identity is" \
+  fixed_smoke "$FN/runner-who.log" STUB_CANI=yes STUB_WHOAMI_FAIL=1
+sweep_spares_runner() {
+  : >"$FN/sweep-r.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-r.log" STUB_WHOAMI="$RUNNER_SA" STUB_CRBS="$RUNNER_CRBS" \
+    STUB_SWEEP="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-old' "$RUNNER_OBJS")" \
+    scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -q '^delete clusterrole.rbac.authorization.k8s.io/smoke-old' "$FN/sweep-r.log" &&
+    ! grep -q '^delete .*hardened-images-runner' "$FN/sweep-r.log"
+}
+expect_pass "smoke-sweep: the runner's own ClusterRole and binding are kept, even with a run label; a leftover is swept" sweep_spares_runner
+expect_fail "smoke-sweep: if it cannot tell who the runner is, it fails" "who this identity is" \
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-w.log" STUB_WHOAMI_FAIL=1 STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' scripts/smoke-sweep.sh
+sweep_w_deleted_nothing() { ! grep -q '^delete ' "$FN/sweep-w.log"; }
+expect_pass "smoke-sweep: ... and deletes nothing" sweep_w_deleted_nothing
 
 # ------------------------------------------------------ smoke-openshift.sh
 # Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a
@@ -1698,6 +1966,7 @@ smoke_openshift_contract() {
   local log="$SO/run.log"
   so_run "$log" >/dev/null 2>&1 || return 1
   grep -q "^create $KUBECTL_IMAGE" "$log" &&
+    grep -q "^create $HELM_IMAGE" "$log" &&
     grep -q '^args=registry.example/img@sha256:abc tests/fixtures/image-good$' "$log" &&
     grep -q '^SMOKE_NAMESPACE=\[\]$' "$log" &&
     grep -q '^SMOKE_PROJECT_REQUEST=\[1\]$' "$log" &&
@@ -1707,7 +1976,8 @@ smoke_openshift_contract() {
     ! grep -q "^kubectl=$" "$log"
 }
 KUBECTL_IMAGE=$(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-)
-expect_pass "smoke-openshift: kubectl from the pinned image, a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
+HELM_IMAGE=$(grep '^HELM_IMAGE=' tools.env | cut -d= -f2-)
+expect_pass "smoke-openshift: kubectl and helm from the pinned images,a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
 smoke_openshift_fixed() {
   so_run "$SO/fixed.log" SMOKE_NAMESPACE=certified-images-smoke >/dev/null 2>&1 || return 1
   grep -q '^SMOKE_NAMESPACE=\[certified-images-smoke\]$' "$SO/fixed.log" &&
@@ -1889,6 +2159,17 @@ runner_rbac() { # <file>
     echo "$f: more than listing webhooks"
     bad=1
   fi
+  # The cluster is shared (ADR-007 rev 5): deleting a CRD deletes every object
+  # of its kind, in every namespace, and an update rewrites another's API.
+  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | index("customresourcedefinitions")) | select(.verbs - ["get", "list", "watch"] | length > 0)] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: writing CRDs (shared cluster)"
+    bad=1
+  fi
+  # A delete has no escalation check: only the objects the tests make, by name.
+  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | any(. == "clusterroles" or . == "clusterrolebindings")) | select((.resourceNames // []) == []) | select(.verbs | any(. == "update" or . == "patch" or . == "delete" or . == "deletecollection"))] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: changing or deleting ClusterRoles or bindings not named (resourceNames)"
+    bad=1
+  fi
   # Every rule says why: a comment line right above it.
   if awk '/^  - apiGroups:/ && prev !~ /^  #/ { print FILENAME ":" FNR ": a rule without a comment above it"; bad = 1 } { prev = $0 } END { exit !bad }' "$f"; then
     bad=1
@@ -1901,6 +2182,8 @@ expect_fail "openshift-runner RBAC: escalate or bind is rejected" "escalate, bin
 expect_fail "openshift-runner RBAC: a binding to cluster-admin is rejected" "built-in all-powerful" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a right over secrets is rejected" "secrets" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a rule without a reason is rejected" "without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: any write on CRDs is rejected (shared cluster, ADR-007 rev 5)" "writing CRDs" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: changing or deleting RBAC objects not named is rejected (ADR-007 rev 5)" "not named" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.
@@ -2355,6 +2638,10 @@ printf '[{"name":"smoke: serves","result":"passed"}]' >"$HIST/a/cases.json"
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 600)) >"$HIST/b/started.json"
 printf '{"timestamp":%s,"passed":false,"result":"FAILURE","metadata":{"platform":"openshift","openshift-version":"4.20.3","kubernetes-version":"v1.33.5"}}' $((now - 500)) >"$HIST/b/finished.json"
 printf '[{"name":"smoke: serves","result":"passed"},{"name":"functional: stores","result":"failed"}]' >"$HIST/b/cases.json"
+mkdir -p "$HIST/c"
+printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 3600)) >"$HIST/c/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"openshift","openshift-version":"4.20.2","kubernetes-version":"v1.33.4"}}' $((now - 3500)) >"$HIST/c/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"}]' >"$HIST/c/cases.json"
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"x@sha256:aa"}' $((now - 200 * 86400)) >"$HIST/old/started.json"
 printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 200 * 86400)) >"$HIST/old/finished.json"
 mkdir -p "$SD/out-h"
@@ -2364,9 +2651,13 @@ sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
 expect_pass "site-data: runs and failures of the last 30 days are counted; older runs are not" \
-  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 2 and .tests.failures30 == 1'
+  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 3 and .tests.failures30 == 1'
 expect_pass "site-data: the details hold the runs of the kept period, newest first, with their cases" \
-  jq -e '(.history | length) == 2 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+  jq -e '(.history | length) == 3 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+expect_pass "site-data: the newest passing OpenShift run is kept, with its version, date and tag; a newer failing one is not it" \
+  sdh '.images[] | select(.name=="pub") | .tests.openshift.version == "4.20.2" and .tests.openshift.tag == "v1.2.3-1" and (.tests.openshift.timestamp | type) == "number"'
+expect_pass "site-data: an image never passed on OpenShift has no OpenShift claim" \
+  sdh '.images[] | select(.name=="listed") | (.tests | has("openshift") | not)'
 expect_pass "site-data: an image with no recorded run says none, not passed" \
   sdh '.images[] | select(.name=="listed") | .tests.status == "none" and (.tests | has("last") | not)'
 expect_pass "site-data: without a history (offline), the tests are unknown" \
@@ -2654,6 +2945,52 @@ add_twice() {
     [ "$(cat "$f")" = "$once" ]
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
+
+# ------------------------------------------------------ functional-lib.sh
+# client_pod waits until a client of the same name from an earlier run is gone
+# before making its own: applying over a terminating pod changes nothing, and
+# exec into it fails (pushgateway's second run on OpenShift, 2026-12-04).
+FL="$TMP/functional-lib"
+mkdir -p "$FL/bin"
+cat >"$FL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FL_LOG"
+[ "$1 $2 $3" != "-n ns apply" ] || cat >/dev/null
+STUB
+chmod +x "$FL/bin/kubectl"
+client_waits_for_old() {
+  : >"$FL/log"
+  PATH="$FL/bin:$PATH" FL_LOG="$FL/log" UBI_MINIMAL_IMAGE=ubi bash -c '. scripts/functional-lib.sh && client_pod ns c ""' || return 1
+  [ "$(sed -n 1p "$FL/log")" = "-n ns delete pod c --ignore-not-found --wait=true --timeout=90s" ] &&
+    sed -n 2p "$FL/log" | grep -q '^-n ns apply -f -'
+}
+expect_pass "functional-lib: client_pod waits until an earlier client of the same name is gone, then makes its own" client_waits_for_old
+
+# unserved decides which CRDs a smoke deploy may install: only what the API
+# server does not serve yet (OpenShift owns its Gateway API CRDs and refuses
+# changes, run 47387933236). FL_DISCOVERY is what "kubectl get --raw" answers.
+cat >"$FL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$FL_DISCOVERY" in
+  notfound) echo "Error from server (NotFound): the server could not find the requested resource" >&2; exit 1 ;;
+  down) echo "The connection to the server was refused" >&2; exit 1 ;;
+  *) printf '{"resources":[{"name":"gateways"},{"name":"gateways/status"},{"name":"httproutes"}]}\n' ;;
+esac
+STUB
+unserved_is() { # <discovery> <expected, space-separated> <resource...>
+  local d=$1 want=$2 got
+  shift 2
+  got=$(PATH="$FL/bin:$PATH" FL_DISCOVERY=$d bash -c '. scripts/functional-lib.sh && unserved gateway.networking.k8s.io/v1 "$@"' _ "$@") || return 1
+  got=${got//$'\n'/ }
+  [ "$got" = "$want" ] || { echo "got '$got', want '$want'"; return 1; }
+}
+expect_pass "functional-lib: unserved names only the resources the group/version does not serve" \
+  unserved_is ok "backendtlspolicies grpcroutes" gateways backendtlspolicies httproutes grpcroutes
+expect_pass "functional-lib: unserved names nothing when every resource is served" unserved_is ok "" gateways httproutes
+expect_pass "functional-lib: unserved names every resource when the group/version is not served at all" \
+  unserved_is notfound "gateways httproutes" gateways httproutes
+expect_fail "functional-lib: unserved fails when discovery cannot be read, rather than calling everything unserved" "" \
+  unserved_is down "" gateways
 
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }

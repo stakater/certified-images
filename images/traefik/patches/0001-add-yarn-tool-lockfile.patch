@@ -1,0 +1,49 @@
+diff --git a/_tools/yarn/package.json b/_tools/yarn/package.json
+new file mode 100644
+--- /dev/null
++++ b/_tools/yarn/package.json
+@@ -0,0 +1,10 @@
++{
++  "name": "stakater-build-tool-yarn",
++  "version": "1.0.0",
++  "private": true,
++  "description": "Added by Stakater's image factory (ADR-003 decision 11): the Yarn program that webui/package.json names in packageManager, for Hermeto's npm fetcher to prefetch. Not part of Traefik.",
++  "license": "MIT",
++  "dependencies": {
++    "@yarnpkg/cli-dist": "4.18.1"
++  }
++}
+diff --git a/_tools/yarn/package-lock.json b/_tools/yarn/package-lock.json
+new file mode 100644
+--- /dev/null
++++ b/_tools/yarn/package-lock.json
+@@ -0,0 +1,29 @@
++{
++  "name": "stakater-build-tool-yarn",
++  "version": "1.0.0",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "stakater-build-tool-yarn",
++      "version": "1.0.0",
++      "license": "MIT",
++      "dependencies": {
++        "@yarnpkg/cli-dist": "4.18.1"
++      }
++    },
++    "node_modules/@yarnpkg/cli-dist": {
++      "version": "4.18.1",
++      "resolved": "https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.18.1.tgz",
++      "integrity": "sha512-EH+A4TxAtBWXKE0DGQxW9Bo9crXHLJ73mfxjTQJuv8XonNWWTpei8BQ5JjczHJNU9GROTycwMFn8iOvRIZXUcA==",
++      "license": "BSD-2-Clause",
++      "bin": {
++        "yarn": "bin/yarn.js",
++        "yarnpkg": "bin/yarn.js"
++      },
++      "engines": {
++        "node": ">=18.12.0"
++      }
++    }
++  }
++}

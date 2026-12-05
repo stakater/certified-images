@@ -47,6 +47,7 @@ Docs: https://konflux-ci.dev · https://github.com/konflux-ci
 | Distributed as container `ghcr.io/hermetoproject/hermeto` (not on PyPI) | same ✅ (checked: no PyPI package) | workflow |
 | Prefetch also emits an SBOM of dependencies | Konflux docs ✅ | ADR-008 |
 | Prefer typed fetchers (gomod, pip, npm, rpm) over `generic` URL downloads | Red Hat Developer, hermetic notebook images ✅ | ADR-003 |
+| Yarn (v3, v4) projects build offline only if the Yarn program is in the repository (`yarnPath`, `.yarn/releases/yarn-<version>.cjs`); the `yarn` fetcher does not fetch Yarn itself. We supply the equivalent as an npm package, from a lockfile of our own, checked against upstream's `packageManager` checksum | Hermeto's Yarn documentation and design notes ⚠️ (read 2026-12-04, not re-verified against Hermeto 0.64.0's source) | ADR-003 decision 11, `images/traefik` |
 
 Using Hermeto now, in GitHub Actions, means the Konflux migration (ADR-007) does not change how dependencies are fetched.
 
@@ -198,7 +199,29 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** any file the rule does not know tests everything, never nothing; and the images whose tests use a changed image are found from their own files, so the mapping cannot drift from the tests.
 
-## 16. A static web UI on Red Hat's nginx (added 2026-12-04, story J.1)
+## 16. Running a patched build of a tool (added 2026-12-04, ADR-003 decision 12)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Debian DEP-3, "Patch Tagging Guidelines" (dep-team.pages.debian.net/deps/dep3/) ✅ read 2026-12-04 | A patch carries a header: `Description`, `Origin` (`upstream`, `backport`, `vendor`), `Bug` (upstream bug), `Bug-<Vendor>`, and `Forwarded` (a URL once sent upstream; `no` means not yet, `not-needed` means never) | The header of every patch in `tools/<name>/patches/`; `Bug-Stakater` is the issue that drops it. `scripts/check-tool.sh` requires `Forwarded` (a URL) and `Bug-Stakater` |
+| Fedora packaging guidelines, "Patch Upstream Status" ⚠️ (known, not re-read: the page refused an automated read on 2026-12-04) | Every patch in a spec file has a comment saying its upstream status; upstream first | The same rule, enforced rather than asked for |
+
+**Not found:** a public example of Konflux, or Red Hat, running a patched Hermeto in a pipeline. ⚠️ We believe Konflux runs upstream's releases; not verified (read Konflux's build-definitions prefetch task to check). That is the risk ADR-003 decision 12 names.
+
+**What we add:** a self-test in the tool's own build, offline, of what the patch fixes, so the patched image cannot exist without the fix; and a check in `make verify` that no patch lacks its upstream link or its tracking issue.
+
+## 17. Rust as an image's main language (added 2026-12-04, story L.1, ADR-003 decision 13)
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Red Hat OpenShift Logging's Vector (`ViaQ/vector`, branch `v0.57.0-rh`: `Dockerfile`, `Dockerfile.art`, `Makefile` target `build-offline`), read 2026-12-04 | UBI 9 builder with `cmake`, `perl`, `gcc-c++` and `cyrus-sasl-devel` from RPMs; Rust from `rust-toolset` or rustup; `cargo build --release --offline` with their own, smaller feature list; `protoc` from upstream's `scripts/environment/install-protoc.sh`, which **downloads** it | The UBI runtime and the offline cargo build. Not the feature cut (we build upstream's x86_64 release features) and not the `protoc` download (no network, no generic fetcher). Their Konflux pipeline is not in that repository (no `.tekton/` on the branches looked at) |
+| Vector's own release build (`Makefile` `target/%/vector`, `scripts/cross/Dockerfile`, `Cargo.toml` `target-x86_64-unknown-linux-gnu`) at v0.63.0 | `cross build --release --no-default-features --features target-x86_64-unknown-linux-gnu`, `CFLAGS=-g0 -O3`, fat LTO; `protoc` 21.12; `cmake` from cross-rs' Ubuntu image | The features, profile, flags and `protoc` version, exactly |
+| Chainguard / Wolfi `vector.yaml` (⚠️ not re-read for this story; from the plan) | Builds with `cargo auditable` so scanners read the crates from the binary | cargo-auditable, built here from its pinned source |
+| trivy and syft, tried 2026-12-04 on an image holding Vector's `Cargo.lock` | trivy reads a `Cargo.lock` in an image (1,293 crates); syft's image catalogers do not (0), only cargo-auditable data in binaries | Both: the shipped lockfile and cargo-auditable (check-image rule 24) |
+
+**What we add:** `protoc` and `cmake` built from pinned sources inside the offline build (ADR-003 decision 13 b; ⚠️ no reference does exactly this).
+
+## 18. A static web UI on Red Hat's nginx (added 2026-12-04, story J.1)
 
 | Source | What it says | What we copy |
 |---|---|---|
@@ -213,4 +236,5 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
+- A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.

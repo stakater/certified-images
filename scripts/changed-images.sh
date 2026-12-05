@@ -21,11 +21,28 @@ else
     { grep -Ev '^images/[^/]+/(functional|smoke)/' || true; })
 fi
 
+# image.yaml at <rev> without comments, blank lines and the test waivers
+# (test.functionalWaiver, test.openshiftWaiver): adding or renewing a waiver
+# changes what is tested, not the image (owner, 2026-12-04, ADR-007 rev 5).
+without_waivers() { # <rev> <dir>
+  git show "$1:$2/image.yaml" 2>/dev/null | awk '
+    /^[[:space:]]*(#|$)/ { next }
+    /^  (functionalWaiver|openshiftWaiver):/ { skip = 1; next }
+    skip && /^    / { next }
+    { skip = 0; print }'
+}
+
 printf '%s\n' "$files" |
   awk -F/ 'NF >= 3 && $1 == "images" { print $1 "/" $2 }' | sort -u |
   while IFS= read -r dir; do
     # Only images that exist at <after>, with a plain slug name.
     [[ "$dir" =~ ^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || continue
+    # Only image.yaml changed, and only in its waivers or comments: not listed.
+    if [ "$(printf '%s\n' "$files" | grep "^$dir/")" = "$dir/image.yaml" ] &&
+      git cat-file -e "$BEFORE:$dir/image.yaml" 2>/dev/null &&
+      [ "$(without_waivers "$BEFORE" "$dir")" = "$(without_waivers "$AFTER" "$dir")" ]; then
+      continue
+    fi
     # `if`, not `&&`: a missing image must not fail the pipeline.
     if git cat-file -e "$AFTER:$dir/image.yaml" 2>/dev/null; then echo "$dir"; fi
   done | jq -R . | jq -cs .
