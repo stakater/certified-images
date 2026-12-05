@@ -1109,7 +1109,7 @@ jobs_start_with_harden_runner() {
     /^ +steps:$/ { want = 1; next }
     want && /^ *(#.*)?$/ { next }
     want {
-      if (!exempt && $0 !~ /^ +- uses: step-security\/harden-runner@/) { print FILENAME ":" FNR ": first step is not harden-runner: " $0; bad = 1 }
+      if (!exempt && $0 !~ /^ +- uses: (step-security|stakater\/actions)\/harden-runner@/) { print FILENAME ":" FNR ": first step is not harden-runner: " $0; bad = 1 }
       want = 0
     }
     END { exit bad }
@@ -1137,6 +1137,71 @@ expect_pass "workflows: every action is pinned by commit SHA with a version comm
   actions_pinned_by_sha "${WORKFLOW_FILES[@]}"
 expect_fail "workflows: an action used by tag is rejected" "actions/checkout@v6" \
   actions_pinned_by_sha "$FIX/bad/workflows/insecure.yaml"
+
+# SA-9969 (ADR-002 of stakater/actions): a workflow uses only
+# stakater/actions/<name>@<sha> # vX.Y.Z, a reusable workflow of
+# stakater/.github pinned the same way, or this repository's own (./).
+# Temporary exceptions, each with a "# TODO(SA-9969)" line right above the
+# step: harden-runner until stakater/actions releases its vendored copy, and
+# the actions stakater/actions has no replacement for yet
+# (docs/hardened-actions.md). Remove an entry once nothing needs it.
+# scorecard.yaml alone may also keep actions/checkout and upload-artifact: the
+# Scorecard API rejects published results from a job using anything outside
+# its approved list (SA-9977).
+STAKATER_ACTIONS_EXCEPTIONS='step-security/harden-runner|actions/attest-build-provenance|actions/upload-pages-artifact|actions/deploy-pages|github/codeql-action/upload-sarif|ossf/scorecard-action'
+SCORECARD_ONLY_EXCEPTIONS='actions/checkout|actions/upload-artifact'
+actions_only_stakater() {
+  awk -v exc="^($STAKATER_ACTIONS_EXCEPTIONS)@" -v sc="^($SCORECARD_ONLY_EXCEPTIONS)@" '
+    function pinned(u, sha) {
+      if (u !~ /@[0-9a-f]+ # v[0-9]+\.[0-9]+\.[0-9]+$/) return 0
+      sha = u; sub(/^[^@]*@/, "", sha); sub(/ .*/, "", sha)
+      return length(sha) == 40
+    }
+    /^[[:space:]]*(- )?uses:/ {
+      u = $0; sub(/^[[:space:]]*(- )?uses:[[:space:]]*/, "", u)
+      if (u ~ /^\.\//) ok = 1
+      else if (u ~ /^stakater\/actions\/[a-z0-9-]+@/) ok = pinned(u)
+      else if (u ~ /^stakater\/\.github\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml@/) ok = pinned(u)
+      else if (u ~ exc || (u ~ sc && FILENAME ~ /(^|\/)scorecard\.yaml$/)) ok = (prev ~ /^[[:space:]]*# TODO\(SA-9969\)/)
+      else ok = 0
+      if (!ok) { print FILENAME ":" FNR ": not a pinned stakater/actions action: " u; bad = 1 }
+    }
+    { prev = $0 }
+    END { exit bad }
+  ' "$@"
+}
+expect_pass "workflows: every action comes from stakater/actions (or stakater/.github), pinned" \
+  actions_only_stakater "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a third-party action is rejected" "not a pinned stakater/actions action: actions/checkout@v6" \
+  actions_only_stakater "$FIX/bad/workflows/insecure.yaml"
+cat >"$TMP/owners.yaml" <<'EOF'
+    steps:
+      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/.github/.github/workflows/x.yaml@09de04add73747101087ba9f7e566860d064b91a # v1.0.0
+      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+EOF
+expect_pass "workflows: stakater/actions, stakater/.github and a marked exception are accepted" \
+  actions_only_stakater "$TMP/owners.yaml"
+sed 's|^      # TODO.*|      - run: true|' "$TMP/owners.yaml" >"$TMP/no-todo.yaml"
+expect_fail "workflows: an exception without its TODO(SA-9969) line is rejected" "step-security/harden-runner" \
+  actions_only_stakater "$TMP/no-todo.yaml"
+sed 's|harden-runner@|other-action@|' "$TMP/owners.yaml" >"$TMP/other-owner.yaml"
+expect_fail "workflows: a third-party action pinned by SHA is still rejected" "step-security/other-action" \
+  actions_only_stakater "$TMP/other-owner.yaml"
+sed 's|checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0|checkout@v0.1.0|' "$TMP/owners.yaml" >"$TMP/stakater-tag.yaml"
+cat >"$TMP/scorecard.yaml" <<'EOF'
+    steps:
+      # TODO(SA-9969): kept for the Scorecard API's approved list (SA-9977)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+EOF
+expect_pass "workflows: scorecard.yaml may keep actions/checkout, marked" \
+  actions_only_stakater "$TMP/scorecard.yaml"
+cp "$TMP/scorecard.yaml" "$TMP/not-scorecard.yaml"
+expect_fail "workflows: no other workflow may keep actions/checkout" "actions/checkout@" \
+  actions_only_stakater "$TMP/not-scorecard.yaml"
+expect_fail "workflows: a stakater/actions action used by tag is rejected" "stakater/actions/checkout@v0.1.0" \
+  actions_only_stakater "$TMP/stakater-tag.yaml"
 # ADR-007 rev 4: the self-hosted OpenShift runner only runs an already
 # published digest on its cluster. A self-hosted runner must never run a pull
 # request's code, so a job on it lives in no workflow a pull request triggers,
