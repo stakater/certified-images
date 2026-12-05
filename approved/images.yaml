@@ -187,6 +187,18 @@ images:
     repository: ghcr.io/stakater/ubi/kube-rbac-proxy
     dmap:
       "sha256:6926a92bc8ef8a52482177d9c30945261b7c8c13a483541b64f4380dd8219738": ["v0.23.1-1"]
+  - name: stunner-gateway-operator
+    purpose: "STUNner gateway operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/stunner-gateway-operator
+    dmap:
+      "sha256:4125b8d3598d12998bff7d3fb25e13cab30a42c985443a791385a8d72cc8ebd2": ["v2.0.2-1"]
+  - name: stunnerd
+    purpose: "stunnerd, the STUNner TURN media gateway, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/stunnerd
+    dmap:
+      "sha256:64912ab285267b1b6b50f06a696b044c6f0de2dae6f753eb8647265daef67e24": ["v2.0.2-1"]
   - name: traefik
     purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
     source: factory
